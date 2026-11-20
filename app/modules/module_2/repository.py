@@ -16,6 +16,7 @@ class Repository:
         cls.validate_for_remove(vuln_id)
         cls._vulnerabilities.pop(vuln_id)
 
+
     @classmethod
     def find(cls, vuln_id: str) -> VulnerabilityBase | None:
         return cls._vulnerabilities.get(vuln_id)
@@ -62,25 +63,6 @@ class Repository:
     def validate_for_remove(cls, vuln_id: str) -> None:
         if not cls.is_exists(vuln_id):
             raise ValueError(f"Vulnerability with ID {vuln_id} does not exist.")
-
-
-    @classmethod
-    def can_be_added(cls, vulnerability: VulnerabilityBase) -> bool:
-        try:
-            cls.validate_for_add(vulnerability)
-            return True
-
-        except (ValueError, TypeError):
-            return False
-
-    @classmethod
-    def can_be_removed(cls, vuln_id: str) -> bool:
-        try:
-            cls.validate_for_remove(vuln_id)
-            return True
-
-        except ValueError:
-            return False
 
 
     @classmethod
