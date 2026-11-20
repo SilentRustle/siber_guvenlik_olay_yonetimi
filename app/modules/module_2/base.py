@@ -12,16 +12,7 @@ class VulnerabilityBase(ABC):
         "accepted": set(),
     }
 
-    def __init__(
-            self,
-            vuln_id: str,
-            asset_id: str,
-            title: str,
-            severity_score: float,
-            due_date: date | str,
-            status: str = "open"
-            ) -> None:
-
+    def __init__(self, vuln_id: str, asset_id: str, title: str, severity_score: float, due_date: date | str, status: str = "open") -> None:
         self._vuln_id = self._require_text(vuln_id, "vuln_id")
         self._asset_id = self._require_text(asset_id, "asset_id")
 
@@ -168,3 +159,17 @@ class VulnerabilityBase(ABC):
             raise ValueError(f"{field_name} cannot be empty or whitespace.")
 
         return clean_value
+
+    @abstractmethod
+    def fix_advice(self) -> str:
+        pass
+
+    @abstractmethod
+    def default_fix_days(self) -> int:
+        pass
+
+    @abstractmethod
+    def details(self) -> str:
+        return (f"[{self.vuln_id}] {self.title} | asset: {self.asset_id} | "
+                f"score: {self.severity_score} ({self.severity_level}) | "
+                f"status: {self.status} | due date: {self.due_date}")
