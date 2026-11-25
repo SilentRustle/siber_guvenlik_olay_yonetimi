@@ -31,7 +31,7 @@ class Repository:
 
     @classmethod
     def filter_by_asset(cls, asset_id: str) -> list[VulnerabilityBase]:
-        return cls._vulnerability_ids_by_asset_id.get(asset_id, [])
+        return [cls._vulnerabilities[i] for i in cls._vulnerability_ids_by_asset_id.get(asset_id, [])]
 
 
     @classmethod

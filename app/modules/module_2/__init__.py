@@ -1,11 +1,10 @@
-from .base import (
-    VulnerabilityBase,
-)
+from .base import VulnerabilityBase
 
 from .implementations import (
     SoftwareVulnerability,
     ConfigurationVulnerability,
     WeakPasswordVulnerability,
+    VulnerabilityServices,
 )
 
 __all__ = [
@@ -13,4 +12,5 @@ __all__ = [
     "SoftwareVulnerability",
     "ConfigurationVulnerability",
     "WeakPasswordVulnerability",
+    "VulnerabilityServices",
 ]

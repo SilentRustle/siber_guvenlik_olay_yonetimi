@@ -116,7 +116,7 @@ class VulnerabilityBase(ABC):
 
     @staticmethod
     def validate_severity_score(score: float | int) -> None:
-        if not isinstance(score, (float, int)):
+        if isinstance(score, bool) or not isinstance(score, (float, int)):
             raise TypeError("Severity score must be a float or int.")
 
         if not (VulnerabilityBase.MIN_SEVERITY_SCORE <= score <= VulnerabilityBase.MAX_SEVERITY_SCORE):
