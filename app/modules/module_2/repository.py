@@ -1,21 +1,28 @@
 from .base import VulnerabilityBase
 
 class Repository:
-    _vulnerabilities = {}
-    _vulnerability_ids_by_asset_id = {}
+    _vulnerabilities: dict[str, VulnerabilityBase] = {}
+    _vulnerability_ids_by_asset_id: dict[str, list[str]] = {}
 
     @classmethod
     def add(cls, vulnerability: VulnerabilityBase) -> None:
         cls.validate_for_add(vulnerability)
         cls._vulnerabilities[vulnerability.vuln_id] = vulnerability
-        cls._vulnerabilities_by_asset[vulnerability.asset_id] = vulnerability.vuln_id
+        cls._vulnerability_ids_by_asset_id.setdefault(vulnerability.asset_id, []).append(vulnerability.vuln_id)
 
 
     @classmethod
     def remove(cls, vuln_id: str) -> None:
         cls.validate_for_remove(vuln_id)
-        cls._vulnerabilities.pop(vuln_id)
+        vulnerability = cls._vulnerabilities.pop(vuln_id)
 
+        ids = cls._vulnerability_ids_by_asset_id[vulnerability.asset_id]
+        ids.remove(vuln_id)
+
+        if not ids:
+            cls._vulnerability_ids_by_asset_id.pop(vulnerability.asset_id)
+
+        
 
     @classmethod
     def find(cls, vuln_id: str) -> VulnerabilityBase | None:
@@ -23,23 +30,23 @@ class Repository:
 
 
     @classmethod
-    def filter_by_asset(cls, asset_id: str) -> VulnerabilityBase | None:
-        for v in cls.get_all():
-            if v.asset_id == asset_id:
-                return v
-
-        return None
+    def filter_by_asset(cls, asset_id: str) -> list[VulnerabilityBase]:
+        return cls._vulnerability_ids_by_asset_id.get(asset_id, [])
 
 
     @classmethod
     def filter_by_status(cls, status: str) -> list[VulnerabilityBase]:
-        list_of_vulnerabilities = []
+        return [v for v in cls.get_all() if v.status == status]
 
-        for v in cls.get_all():
-            if v.status == status:
-                list_of_vulnerabilities.append(v)
 
-        return list_of_vulnerabilities
+    @classmethod
+    def filter_by_severity_level(cls, level: str) -> list[VulnerabilityBase]:
+        return [v for v in cls.get_all() if v.severity_level == level]
+
+
+    @classmethod
+    def get_ids(cls) -> list[str]:
+        return list(cls._vulnerabilities.keys())
 
 
     @classmethod

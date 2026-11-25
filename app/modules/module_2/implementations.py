@@ -1,7 +1,7 @@
 ## ------------------------- Sub Classes -------------------------##
 from .base import VulnerabilityBase
 from .repository import Repository
-from datetime import date
+from datetime import datetime, date
 
 class SoftwareVulnerability(VulnerabilityBase):
     def __init__(self, *, software_name: str, software_version: str, vuln_id: str, asset_id: str, title: str, severity_score: float, due_date: date | str, status: str = "open") -> None:
@@ -18,6 +18,7 @@ class SoftwareVulnerability(VulnerabilityBase):
     @property
     def software_version(self) -> str:
         return self._software_version
+
 
     @software_version.setter
     def software_version(self, value: str) -> None:
@@ -90,6 +91,59 @@ class WeakPasswordVulnerability(VulnerabilityBase):
 ## ------------------------- Service Classes ------------------------- ##
 
 class VulnerabilityServices:
-    def register_vulnerability(self, vulnerability: VulnerabilityBase) -> None:        
+    @staticmethod
+    def register_vulnerability(vulnerability: VulnerabilityBase) -> None:
+        # Asset Control Here
+        #
+        #
+
         Repository.add(vulnerability)
 
+
+    @staticmethod
+    def change_status(vuln_id: str, status: str) -> None:
+        vulnerability = Repository.find(vuln_id)
+
+        if vulnerability is None:
+            raise ValueError(f"Given id ({vuln_id}) doesn't match id inside of repository.")
+
+        vulnerability.status = status
+
+
+    @staticmethod
+    def determine_severity_level(score: float) -> str:
+        VulnerabilityBase.validate_severity_score(score)
+        return VulnerabilityBase.severity_level_from_score(score)
+
+
+    @staticmethod
+    def list_by_asset(asset_id: str, descending: bool = True, only_open: bool = False) -> list[VulnerabilityBase]:
+        vulnerabilities = Repository.filter_by_asset(asset_id)
+
+        if only_open:
+            vulnerabilities = [v for v in vulnerabilities if v.status in ("open", "in_fix")]
+
+        return sorted(vulnerabilities, key=lambda v: v.severity_score, reverse=descending)
+
+
+    @staticmethod
+    def list_expired_vulnerabilities(descending: bool = True) -> list[VulnerabilityBase]:
+        vulnerabilities = [v for v in Repository.get_all() if v.status not in ["fixed", "accepted"]]
+
+        expired_vulnerabilities = [v for v in vulnerabilities if date.today() > v.due_date]
+
+        return sorted(expired_vulnerabilities, key=lambda v: v.due_date, reverse=descending)
+
+
+    @staticmethod
+    def summary_report() -> dict:
+        vulnerabilities = Repository.get_all()
+
+        return {
+            "total": len(vulnerabilities),
+            "by_status": {s: len(Repository.filter_by_status(s)) for s in VulnerabilityBase.get_valid_statuses()},
+            "by_level": {lvl: len(Repository.filter_by_severity_level(lvl))
+                         for lvl in VulnerabilityBase.get_valid_severity_levels()},
+            "expired": len(VulnerabilityServices.list_expired_vulnerabilities()),
+            "items": [f"{v.details()}\n  Advice: {v.fix_advice()}" for v in vulnerabilities],
+        }

@@ -5,6 +5,14 @@ class VulnerabilityBase(ABC):
     MIN_SEVERITY_SCORE = 0.0
     MAX_SEVERITY_SCORE = 10.0
 
+    _SEVERITY_LEVELS = (
+        "none",
+        "low",
+        "medium",
+        "high",
+        "critical",
+    )
+
     _STATUS_TRANSITIONS = {
         "open": {"in_fix", "accepted"},
         "in_fix": {"fixed", "open"},
@@ -127,8 +135,13 @@ class VulnerabilityBase(ABC):
 
 
     @staticmethod
-    def get_valid_statuses() -> list[str]:
-        return list(VulnerabilityBase._STATUS_TRANSITIONS.keys())
+    def get_valid_statuses() -> tuple[str, ...]:
+        return tuple(VulnerabilityBase._STATUS_TRANSITIONS.keys())
+
+
+    @staticmethod
+    def get_valid_severity_levels() -> tuple[str, ...]:
+        return VulnerabilityBase._SEVERITY_LEVELS
 
 
     @staticmethod
