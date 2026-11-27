@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from datetime import datetime, date
 
+
 class VulnerabilityBase(ABC):
     MIN_SEVERITY_SCORE = 0.0
     MAX_SEVERITY_SCORE = 10.0
@@ -15,12 +16,12 @@ class VulnerabilityBase(ABC):
 
     _STATUS_TRANSITIONS = {
         "open": {"in_fix", "accepted"},
-        "in_fix": {"fixed", "open"},
+        "in_fix": {"open", "fixed"},
         "fixed": {"open"},
-        "accepted": set(),
+        "accepted": {"open"},
     }
 
-    def __init__(self, vuln_id: str, asset_id: str, title: str, severity_score: float, due_date: date | str, status: str = "open") -> None:
+    def __init__(self, vuln_id: str, asset_id: str, title: str, severity_score: float | int, due_date: date | str, status: str = "open") -> None:
         self._vuln_id = self._require_text(vuln_id, "vuln_id")
         self._asset_id = self._require_text(asset_id, "asset_id")
 
@@ -58,7 +59,7 @@ class VulnerabilityBase(ABC):
 
 
     @severity_score.setter
-    def severity_score(self, value: float) -> None:
+    def severity_score(self, value: float | int) -> None:
         self.validate_severity_score(value)
         self._severity_score = float(value)
         self._severity_level = self.severity_level_from_score(self._severity_score)
@@ -86,7 +87,7 @@ class VulnerabilityBase(ABC):
             try:
                 self._due_date = date.strptime(value.strip(), "%Y-%m-%d")
             except ValueError:
-                raise ValueError(f"due_date must be in 'YYYY-MM-DD' format. Given: {value}")
+                raise ValueError(f"due_date must be in 'YYYY-MM-DD' format. Given: {value}") from None
 
         else:
             raise TypeError(f"due_date must be a date object or a string in 'YYYY-MM-DD' format. Given type: {type(value).__name__}")
@@ -114,34 +115,46 @@ class VulnerabilityBase(ABC):
         return new_status in self._STATUS_TRANSITIONS[self.status]
 
 
-    @staticmethod
-    def validate_severity_score(score: float | int) -> None:
+    @abstractmethod
+    def __str__(self) -> str:
+        return (f"[{self.vuln_id}] {self.title} | asset: {self.asset_id} | "
+                f"score: {self.severity_score} ({self.severity_level}) | "
+                f"status: {self.status} | due date: {self.due_date}")
+
+
+    def __repr__(self) -> str:
+        return (f"{type(self).__name__}(vuln_id={self.vuln_id!r}, asset_id={self.asset_id!r}, "
+                f"severity_score={self.severity_score!r}, status={self.status!r})")
+
+
+    @classmethod
+    def validate_severity_score(cls, score: float | int) -> None:
         if isinstance(score, bool) or not isinstance(score, (float, int)):
             raise TypeError("Severity score must be a float or int.")
 
-        if not (VulnerabilityBase.MIN_SEVERITY_SCORE <= score <= VulnerabilityBase.MAX_SEVERITY_SCORE):
-            raise ValueError(f"Severity score must be between {VulnerabilityBase.MIN_SEVERITY_SCORE} and {VulnerabilityBase.MAX_SEVERITY_SCORE}. Given: {score}")
+        if not (cls.MIN_SEVERITY_SCORE <= score <= cls.MAX_SEVERITY_SCORE):
+            raise ValueError(f"Severity score must be between {cls.MIN_SEVERITY_SCORE} and {cls.MAX_SEVERITY_SCORE}. Given: {score}")
 
 
-    @staticmethod
-    def validate_status(status: str) -> None:
+    @classmethod
+    def validate_status(cls, status: str) -> None:
         if not isinstance(status, str):
             raise TypeError(f"Status must be a string. Given type: {type(status).__name__}")
 
-        valid_statuses = VulnerabilityBase.get_valid_statuses()
+        valid_statuses = cls.get_valid_statuses()
 
         if status not in valid_statuses:
             raise ValueError(f"Invalid status: {status}. Valid statuses are: {valid_statuses}")
 
 
-    @staticmethod
-    def get_valid_statuses() -> tuple[str, ...]:
-        return tuple(VulnerabilityBase._STATUS_TRANSITIONS.keys())
+    @classmethod
+    def get_valid_statuses(cls) -> tuple[str, ...]:
+        return tuple(cls._STATUS_TRANSITIONS.keys())
 
 
-    @staticmethod
-    def get_valid_severity_levels() -> tuple[str, ...]:
-        return VulnerabilityBase._SEVERITY_LEVELS
+    @classmethod
+    def get_valid_severity_levels(cls) -> tuple[str, ...]:
+        return cls._SEVERITY_LEVELS
 
 
     @staticmethod
@@ -161,6 +174,16 @@ class VulnerabilityBase(ABC):
         return "critical"
 
 
+    @abstractmethod
+    def fix_advice(self) -> str:
+        pass
+
+
+    @abstractmethod
+    def default_fix_days(self) -> int:
+        pass
+
+
     @staticmethod
     def _require_text(value: str, field_name: str) -> str:
         if not isinstance(value, str):
@@ -172,17 +195,3 @@ class VulnerabilityBase(ABC):
             raise ValueError(f"{field_name} cannot be empty or whitespace.")
 
         return clean_value
-
-    @abstractmethod
-    def fix_advice(self) -> str:
-        pass
-
-    @abstractmethod
-    def default_fix_days(self) -> int:
-        pass
-
-    @abstractmethod
-    def details(self) -> str:
-        return (f"[{self.vuln_id}] {self.title} | asset: {self.asset_id} | "
-                f"score: {self.severity_score} ({self.severity_level}) | "
-                f"status: {self.status} | due date: {self.due_date}")

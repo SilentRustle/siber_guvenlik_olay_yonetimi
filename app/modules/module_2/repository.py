@@ -1,5 +1,6 @@
 from .base import VulnerabilityBase
 
+
 class Repository:
     _vulnerabilities: dict[str, VulnerabilityBase] = {}
     _vulnerability_ids_by_asset_id: dict[str, list[str]] = {}
@@ -22,7 +23,12 @@ class Repository:
         if not ids:
             cls._vulnerability_ids_by_asset_id.pop(vulnerability.asset_id)
 
-        
+
+    @classmethod
+    def clear(cls) -> None:
+        cls._vulnerabilities.clear()
+        cls._vulnerability_ids_by_asset_id.clear()
+
 
     @classmethod
     def find(cls, vuln_id: str) -> VulnerabilityBase | None:
@@ -45,6 +51,11 @@ class Repository:
 
 
     @classmethod
+    def count_by_type(cls, vulnerability_type: type[VulnerabilityBase]) -> int:
+        return sum(1 for v in cls.get_all() if isinstance(v, vulnerability_type))
+
+
+    @classmethod
     def get_ids(cls) -> list[str]:
         return list(cls._vulnerabilities.keys())
 
@@ -52,6 +63,11 @@ class Repository:
     @classmethod
     def get_all(cls) -> list[VulnerabilityBase]:
         return list(cls._vulnerabilities.values())
+
+
+    @classmethod
+    def get_all_asset_ids(cls) -> list[str]:
+        return list(cls._vulnerability_ids_by_asset_id.keys())
 
 
     @classmethod
