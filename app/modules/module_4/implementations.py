@@ -1,10 +1,13 @@
-# app/modules/module_4/implementations.py
-from app.modules.module_4.base import BaseClass4
+from app.modules.module_4.base import ResponseActionBase
 
-class Base4SubClass1(BaseClass4):
-    def method4(self):
-        print(f"Sinif Attribute: {self.base4Attribute}")
+class ContainmentAction(ResponseActionBase):
+    pass
 
-class Base4SubClass2(BaseClass4):
-    def method4(self):
-        print(f"Sinif Attribute: {self.base4Attribute}")
+class EradicationAction(ResponseActionBase):
+    pass
+
+class RecoveryAction(ResponseActionBase):
+    pass
+
+class ResponseService:
+    pass
