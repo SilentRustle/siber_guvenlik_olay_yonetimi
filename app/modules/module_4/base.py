@@ -28,6 +28,7 @@ class ResponseActionBase(ABC):
         if not self.validate_identifier(value.strip(), "ACT"):
             raise ValueError("action_id 'ACT-' ön eki ile başlamalıdır.")
         self._action_id = value.strip()
+
     @property
     def incident_id(self) -> str:
         return self._incident_id
