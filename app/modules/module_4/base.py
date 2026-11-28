@@ -115,4 +115,99 @@ class ResponseActionBase(ABC):
     @property
     def notes(self) -> list[str]:
         return list(self._notes)
+   # Göreve yeni bir operasyonel not ekler.
+    def add_note(self, note: str) -> None:
+        if not isinstance(note, str) or not note.strip():
+            raise ValueError("Eklenecek not boş olamaz.")
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+        self._notes.append(f"[{timestamp}] {note.strip()}")
 
+   
+    def is_overdue(self, reference_date: str | None = None) -> bool:
+        if self._status in ("completed", "failed"):
+            return False
+        ref_str = reference_date if reference_date else date.today().strftime("%Y-%m-%d")
+        if not self.validate_date_format(ref_str):
+            raise ValueError("Referans tarih 'YYYY-MM-DD' formatında olmalıdır.")
+        due_obj = datetime.strptime(self._due_date, "%Y-%m-%d").date()
+        ref_obj = datetime.strptime(ref_str, "%Y-%m-%d").date()
+        return ref_obj > due_obj
+
+    def days_remaining(self, reference_date: str | None = None) -> int:
+        ref_str = reference_date if reference_date else date.today().strftime("%Y-%m-%d")
+        if not self.validate_date_format(ref_str):
+            raise ValueError("Referans tarih 'YYYY-MM-DD' formatında olmalıdır.")
+        due_obj = datetime.strptime(self._due_date, "%Y-%m-%d").date()
+        ref_obj = datetime.strptime(ref_str, "%Y-%m-%d").date()
+        return (due_obj - ref_obj).days
+
+    
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "action_type": self.__class__.__name__,
+            "action_id": self._action_id,
+            "incident_id": self._incident_id,
+            "assignee": self._assignee,
+            "due_date": self._due_date,
+            "status": self._status,
+            "priority_level": self._priority_level,
+            "created_at": self._created_at,
+            "completed_at": self._completed_at,
+            "notes": list(self._notes),
+            "estimated_effort": self.calculate_effort_score(),
+        }
+
+    
+    @classmethod
+    def get_supported_statuses(cls) -> list[str]:
+        return list(cls.VALID_STATUSES)
+
+   
+    @classmethod
+    def get_allowed_next_statuses(cls, current_status: str) -> list[str]:
+        if current_status not in cls.ALLOWED_TRANSITIONS:
+            raise ValueError(f"Bilinmeyen durum: {current_status}")
+        return list(cls.ALLOWED_TRANSITIONS[current_status])
+
+   
+    @staticmethod
+    def validate_date_format(date_text: str) -> bool:
+        if not isinstance(date_text, str):
+            return False
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_text):
+            return False
+        try:
+            datetime.strptime(date_text, "%Y-%m-%d")
+            return True
+        except ValueError:
+            return False
+
+   
+    @staticmethod
+    def validate_identifier(identifier: str, prefix: str) -> bool:
+        if not isinstance(identifier, str) or not isinstance(prefix, str):
+            return False
+        pattern = rf"^{re.escape(prefix)}-[A-Za-z0-9_-]{{2,20}}$"
+        return bool(re.match(pattern, identifier))
+
+    
+    @abstractmethod
+    def execute_response(self) -> dict[str, object]:
+        pass
+
+
+    @abstractmethod
+    def calculate_effort_score(self) -> float:
+        pass
+
+   
+    @abstractmethod
+    def generate_playbook_step(self) -> str:
+        pass
+
+   
+    def __str__(self) -> str:
+        return (
+            f"[{self.__class__.__name__}] {self._action_id} "
+            f"(Olay: {self._incident_id}, Sorumlu: {self._assignee}, Durum: {self._status})"
+        )
