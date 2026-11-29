@@ -9,7 +9,8 @@ class Repository:
     def add(cls, vulnerability: VulnerabilityBase) -> None:
         cls.validate_for_add(vulnerability)
         cls._vulnerabilities[vulnerability.vuln_id] = vulnerability
-        cls._vulnerability_ids_by_asset_id.setdefault(vulnerability.asset_id, []).append(vulnerability.vuln_id)
+        cls._vulnerability_ids_by_asset_id.setdefault(vulnerability.asset_id, []).append(
+            vulnerability.vuln_id)
 
 
     @classmethod
@@ -37,7 +38,8 @@ class Repository:
 
     @classmethod
     def filter_by_asset(cls, asset_id: str) -> list[VulnerabilityBase]:
-        return [cls._vulnerabilities[i] for i in cls._vulnerability_ids_by_asset_id.get(asset_id, [])]
+        return [cls._vulnerabilities[i]
+                for i in cls._vulnerability_ids_by_asset_id.get(asset_id, [])]
 
 
     @classmethod

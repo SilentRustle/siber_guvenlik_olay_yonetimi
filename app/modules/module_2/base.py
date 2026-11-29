@@ -21,7 +21,9 @@ class VulnerabilityBase(ABC):
         "accepted": {"open"},
     }
 
-    def __init__(self, vuln_id: str, asset_id: str, title: str, severity_score: float | int, due_date: date | str, status: str = "open") -> None:
+    def __init__(self, vuln_id: str, asset_id: str, title: str, severity_score: float | int,
+            due_date: date | str, status: str = "open") -> None:
+
         self._vuln_id = self._require_text(vuln_id, "vuln_id")
         self._asset_id = self._require_text(asset_id, "asset_id")
 
@@ -87,10 +89,15 @@ class VulnerabilityBase(ABC):
             try:
                 self._due_date = date.strptime(value.strip(), "%Y-%m-%d")
             except ValueError:
-                raise ValueError(f"due_date must be in 'YYYY-MM-DD' format. Given: {value}") from None
+                raise ValueError(
+                    f"due_date must be in 'YYYY-MM-DD' format. Given: {value}"
+                ) from None
 
         else:
-            raise TypeError(f"due_date must be a date object or a string in 'YYYY-MM-DD' format. Given type: {type(value).__name__}")
+            raise TypeError(
+                f"due_date must be a date object or a string in 'YYYY-MM-DD' format. "
+                f"Given type: {type(value).__name__}"
+            )
 
 
     @property
@@ -133,7 +140,10 @@ class VulnerabilityBase(ABC):
             raise TypeError("Severity score must be a float or int.")
 
         if not (cls.MIN_SEVERITY_SCORE <= score <= cls.MAX_SEVERITY_SCORE):
-            raise ValueError(f"Severity score must be between {cls.MIN_SEVERITY_SCORE} and {cls.MAX_SEVERITY_SCORE}. Given: {score}")
+            raise ValueError(
+                f"Severity score must be between {cls.MIN_SEVERITY_SCORE} "
+                f"and {cls.MAX_SEVERITY_SCORE}. Given: {score}"
+            )
 
 
     @classmethod
