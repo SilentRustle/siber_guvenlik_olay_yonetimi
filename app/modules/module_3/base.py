@@ -34,23 +34,14 @@ class IncidentBase(ABC):
         closed_at: datetime | str | None = None,
         status: str = "new",
     ) -> None:
-        self._incident_id = ""
-        self._asset_id = ""
-        self._description = ""
-        self._priority = "medium"
-        self._status = "new"
+        self._incident_id = self._asset_id = self._description = ""
+        self._priority, self._status, self._closed_at = "medium", "new", None
         self._opened_at = datetime.now(timezone.utc)
-        self._closed_at: datetime | None = None
 
-        self.incident_id = incident_id
-        self.asset_id = asset_id
-        self.description = description
-        self.priority = priority
-        self.opened_at = opened_at
-
+        self.incident_id, self.asset_id, self.description = incident_id, asset_id, description
+        self.priority, self.opened_at = priority, opened_at
         if closed_at is not None:
             self.closed_at = closed_at
-
         self.status = status
 
     @staticmethod
