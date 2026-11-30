@@ -12,23 +12,14 @@ class IncidentBase(ABC):
         "closed": ("closed",),
     }
     PRIORITY_WEIGHTS: dict[str, float] = {
-        "low": 1.0,
-        "medium": 2.0,
-        "high": 3.0,
-        "critical": 4.0,
+        "low": 1.0,"medium": 2.0,"high": 3.0,"critical": 4.0,
     }
     CRITICALITY_MULTIPLIERS: dict[str, float] = {
-        "low": 0.8,
-        "medium": 1.0,
-        "high": 1.3,
-        "critical": 1.6,
+        "low": 0.8,"medium": 1.0,"high": 1.3,"critical": 1.6,
     }
 
     def __init__(
-        self,
-        incident_id: str,
-        asset_id: str,
-        description: str,
+        self,incident_id: str, asset_id: str, description: str,
         priority: str = "medium",
         opened_at: datetime | str | None = None,
         closed_at: datetime | str | None = None,
