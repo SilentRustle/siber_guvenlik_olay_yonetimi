@@ -338,6 +338,180 @@ class RecoveryAction(ResponseActionBase):
 
 
 # Müdahale iş kurallarını, iş yükü analizini ve raporlamayı yöneten servis sınıfıdır.
-
 class ResponseService:
-    pass
+    MAX_ACTIVE_TASKS_PER_ASSIGNEE = 5
+
+    # Servis katmanını depo bağımlılığı ve dış modül doğrulama kayıtlarıyla başlatır.
+    def __init__(self, repository: Optional[ResponseRepository] = None,
+        valid_incident_ids: Optional[List[str]] = None, valid_asset_ids: Optional[List[str]] = None,
+    ) -> None:
+        self._repository = repository if repository is not None else ResponseRepository()
+        self._valid_incident_ids = set(valid_incident_ids) if valid_incident_ids is not None else None
+        self._valid_asset_ids = set(valid_asset_ids) if valid_asset_ids is not None else None
+
+    # Servisin kullandığı depo nesnesini döndürür.
+    @property
+    def repository(self) -> ResponseRepository:
+        return self._repository
+
+    # Olay kimliğinin dış olay kaydıyla uyumluluğunu doğrular.
+    def _validate_incident_reference(self, incident_id: str) -> None:
+        if self._valid_incident_ids is not None and incident_id not in self._valid_incident_ids:
+            raise ValueError(f"Sistemde kayıtlı olmayan olay kimliği: {incident_id}")
+
+    # Varlık kimliğinin dış envanter kaydıyla uyumluluğunu doğrular.
+    def _validate_asset_reference(self, asset_id: str) -> None:
+        if self._valid_asset_ids is not None and asset_id not in self._valid_asset_ids:
+            raise ValueError(f"Sistemde kayıtlı olmayan varlık kimliği: {asset_id}")
+
+    # Yeni bir sınırlandırma görevi oluşturup depoya kaydeder.
+    def create_containment_action(self, action_id: str, incident_id: str, assignee: str, due_date: str, 
+        target_asset_id: str, isolation_mode: str = "network_quarantine", requires_approval: bool = True,
+        priority_level: int = 4,
+    ) -> ContainmentAction:
+        self._validate_incident_reference(incident_id)
+        self._validate_asset_reference(target_asset_id)
+        self._ensure_assignee_capacity(assignee)
+        action = ContainmentAction(action_id=action_id, incident_id=incident_id, assignee=assignee, due_date=due_date,
+            target_asset_id=target_asset_id, isolation_mode=isolation_mode, requires_approval=requires_approval,
+            priority_level=priority_level,
+        )
+        self._repository.add(action)
+        return action
+
+    # Yeni bir kök neden temizleme görevi oluşturup depoya kaydeder.
+    def create_eradication_action(self, action_id: str, incident_id: str, assignee: str,
+        due_date: str, cleanup_method: str, affected_components: List[str], verification_scan: bool = True,
+        priority_level: int = 4,
+    ) -> EradicationAction:
+        self._validate_incident_reference(incident_id)
+        self._ensure_assignee_capacity(assignee)
+        action = EradicationAction(action_id=action_id, incident_id=incident_id, assignee=assignee,
+            due_date=due_date, cleanup_method=cleanup_method, affected_components=affected_components,
+            verification_scan=verification_scan, priority_level=priority_level,
+        )
+        self._repository.add(action)
+        return action
+
+    # Yeni bir sistem kurtarma görevi oluşturup depoya kaydeder.
+    def create_recovery_action(self, action_id: str, incident_id: str, assignee: str, due_date: str, restore_point: str,
+        target_service: str, validation_level: str = "service_health", priority_level: int = 3,
+    ) -> RecoveryAction:
+        self._validate_incident_reference(incident_id)
+        self._ensure_assignee_capacity(assignee)
+        action = RecoveryAction(action_id=action_id, incident_id=incident_id, assignee=assignee, due_date=due_date,
+            restore_point=restore_point, target_service=target_service, validation_level=validation_level,
+            priority_level=priority_level,
+        )
+        self._repository.add(action)
+        return action
+
+    # Mevcut bir müdahale görevini yeni bir sorumluya yeniden atar.
+    def assign_action(self, action_id: str, new_assignee: str, note: Optional[str] = None) -> ResponseActionBase:
+        action = self._repository.get_by_id(action_id)
+        if action.status in ("completed", "failed"):
+            raise ValueError("Tamamlanmış veya başarısız olmuş görev yeniden atanamaz.")
+        if action.assignee.lower() != new_assignee.strip().lower():
+            self._ensure_assignee_capacity(new_assignee)
+        old_assignee = action.assignee
+        action.assignee = new_assignee
+        reason = f" ({note.strip()})" if note and note.strip() else ""
+        action.add_note(f"Görev sorumlusu '{old_assignee}' -> '{action.assignee}' olarak güncellendi{reason}.")
+        self._repository.update(action)
+        return action
+
+    # Müdahale görevinin durumunu günceller ve operasyonel not ekler.
+    def update_action_status(self, action_id: str, new_status: str, note: Optional[str] = None,
+    ) -> ResponseActionBase:
+        action = self._repository.get_by_id(action_id)
+        previous_status = action.status
+        action.status = new_status
+        detail = f" Not: {note.strip()}" if note and note.strip() else ""
+        action.add_note(f"Durum '{previous_status}' -> '{new_status}' olarak değiştirildi.{detail}")
+        self._repository.update(action)
+        return action
+
+    # Belirtilen görevin execute_response adımını çok biçimli olarak çalıştırır.
+    def execute_action(self, action_id: str) -> Dict[str, Any]:
+        action = self._repository.get_by_id(action_id)
+        result = action.execute_response()
+        self._repository.update(action)
+        return result
+
+    # Teslim tarihi geçmiş görevleri öncelik sırasına göre listeler.
+    def list_overdue_actions(self, reference_date: Optional[str] = None) -> List[ResponseActionBase]:
+        overdue_list = self._repository.filter_overdue(reference_date)
+        return sorted(overdue_list, key=lambda act: (-act.priority_level, act.due_date))
+
+    # Sorumlu personelin aktif görev sayısı ve efor puanına göre iş yükünü hesaplar.
+    def calculate_assignee_workload(self, assignee: str) -> Dict[str, Any]:
+        tasks = self._repository.filter_by_assignee(assignee)
+        active_tasks = [t for t in tasks if t.status in ("assigned", "running")]
+        completed_tasks = [t for t in tasks if t.status == "completed"]
+        failed_tasks = [t for t in tasks if t.status == "failed"]
+        active_effort = round(sum(t.calculate_effort_score() for t in active_tasks), 2)
+        total_effort = round(sum(t.calculate_effort_score() for t in tasks), 2)
+        load_ratio = round((len(active_tasks) / self.MAX_ACTIVE_TASKS_PER_ASSIGNEE) * 100, 1)
+        return {
+            "assignee": assignee.strip(),
+            "total_tasks": len(tasks),
+            "active_tasks": len(active_tasks),
+            "completed_tasks": len(completed_tasks),
+            "failed_tasks": len(failed_tasks),
+            "active_effort_score": active_effort,
+            "total_effort_score": total_effort,
+            "capacity_usage_percent": load_ratio,
+        }
+
+    # Bir güvenlik olayına ait tüm müdahale adımlarını analiz ederek rapor üretir.
+    def generate_incident_response_report(self, incident_id: str, reference_date: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        actions = self._repository.filter_by_incident(incident_id)
+        if not actions:
+            raise ValueError(f"'{incident_id}' olayına ait müdahale görevi bulunamadı.")
+        total = len(actions)
+        completed = sum(1 for a in actions if a.status == "completed")
+        failed = sum(1 for a in actions if a.status == "failed")
+        overdue = sum(1 for a in actions if a.is_overdue(reference_date))
+        total_effort = round(sum(a.calculate_effort_score() for a in actions), 2)
+        completion_rate = round((completed / total) * 100, 2)
+        isolated_assets = [
+            a.target_asset_id
+            for a in actions
+            if isinstance(a, ContainmentAction) and a.is_asset_isolated
+        ]
+        can_close_incident = (completed == total) and (total > 0)
+        playbook_steps = [a.generate_playbook_step() for a in actions]
+        return {
+            "incident_id": incident_id,
+            "total_actions": total,
+            "completed_actions": completed,
+            "failed_actions": failed,
+            "overdue_actions": overdue,
+            "completion_rate": completion_rate,
+            "total_effort_score": total_effort,
+            "can_close_incident": can_close_incident,
+            "isolated_assets": isolated_assets,
+            "playbook_steps": playbook_steps,
+        }
+
+    # Bir olayın kapatılmaya uygun olup olmadığını ve izole edilen varlıkları döndürür.
+    def evaluate_incident_closure_readiness(self, incident_id: str) -> Dict[str, Any]:
+        report = self.generate_incident_response_report(incident_id)
+        return {
+            "incident_id": incident_id,
+            "ready_to_close": report["can_close_incident"],
+            "isolated_assets": report["isolated_assets"],
+            "remaining_tasks": report["total_actions"] - report["completed_actions"],
+        }
+
+    # Sorumlunun aktif görev limitini aşıp aşmadığını kontrol eder.
+    def _ensure_assignee_capacity(self, assignee: str) -> None:
+        if not isinstance(assignee, str) or len(assignee.strip()) < 3:
+            raise ValueError("Geçerli bir sorumlu adı girilmelidir.")
+        existing = self._repository.filter_by_assignee(assignee)
+        active_count = sum(1 for act in existing if act.status in ("assigned", "running"))
+        if active_count >= self.MAX_ACTIVE_TASKS_PER_ASSIGNEE:
+            raise ValueError(
+                f"'{assignee}' sorumlusu maksimum aktif görev kapasitesine ({self.MAX_ACTIVE_TASKS_PER_ASSIGNEE}) ulaştı."
+            )
