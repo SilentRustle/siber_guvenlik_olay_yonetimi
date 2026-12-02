@@ -8,6 +8,7 @@ from .implementations import (
 )
 
 
+# Modül 2'nin tek başına çalışan kullanım senaryosunu adım adım çalıştırır
 def main() -> None:
     today = date.today()
     service = VulnerabilityServices
