@@ -1,4 +1,6 @@
 from .base import AssetBase
+from .repository import AssetRepository
+from copy import deepcopy
 
 CRITICALITY_POINTS = {"low": 10, "medium": 25, "high": 40}
 COMMON_FIELDS = ("asset_id", "name", "ip_address", "owner_unit", "criticality")
@@ -315,3 +317,269 @@ class NetworkDeviceAsset(AssetBase):
     # Ortak varlık bilgilerine ağ cihazına özgü okunabilir bilgileri ekler.
     def __str__(self) -> str:
         return f"[Ağ Cihazı] {super().__str__()} | Tür: {self.device_type} | Port: {self.port_count} | Risk: {self.calculate_risk_score()}"
+
+
+# Varlık envanterinin iş kurallarını ve analizlerini yönetir.
+class AssetService:
+    # Servisi mevcut bir repository ile ilişkilendirir.
+    def __init__(self, repository: AssetRepository):
+        if not isinstance(repository, AssetRepository):
+            raise TypeError("Geçerli bir AssetRepository verilmelidir.")
+        self.__repository = repository
+
+    # Yeni varlığı envantere ekler ve döndürür.
+    def add_asset(self, asset: AssetBase) -> AssetBase:
+        self.__repository.add(asset)
+        return asset
+
+    # Kimliği verilen varlığı veya bulunamadığında None döndürür.
+    def get_asset(self, asset_id: str) -> AssetBase | None:
+        return self.__repository.find_by_id(asset_id)
+
+    # Güncellenebilir alanları belirler ve kimlik ile tür değişimini engeller.
+    @staticmethod
+    def _validate_update_fields(asset: AssetBase, changes: dict) -> None:
+        allowed = set(asset.get_details()) - {"asset_id", "asset_type"}
+        for field in changes:
+            if field not in allowed or not isinstance(getattr(type(asset), field, None), property):
+                raise ValueError(f"Güncellenemeyen alan: {field}")
+
+    # Port alanlarının geçerli bir sırayla güncellenmesini sağlar.
+    @staticmethod
+    def _apply_changes(asset: AssetBase, changes: dict) -> None:
+        changes = changes.copy()
+        if isinstance(asset, NetworkDeviceAsset) and "port_count" in changes and "unused_enabled_ports" in changes:
+            total = validate_integer(changes.pop("port_count"), "port_count", 1)
+            unused = validate_integer(changes.pop("unused_enabled_ports"), "unused_enabled_ports", 0)
+            if unused > total:
+                raise ValueError("Kullanılmayan etkin port sayısı toplamı aşamaz.")
+            if total < asset.unused_enabled_ports:
+                asset.unused_enabled_ports = unused
+                asset.port_count = total
+            else:
+                asset.port_count = total
+                asset.unused_enabled_ports = unused
+        for field, value in changes.items():
+            setattr(asset, field, value)
+
+    # Tüm değişiklikleri önce kopyada doğrular, sonra mevcut nesneye uygular.
+    def update_asset(self, asset_id: str, **changes) -> AssetBase | None:
+        asset = self.get_asset(asset_id)
+        if asset is None:
+            return None
+        self._validate_update_fields(asset, changes)
+        candidate = deepcopy(asset)
+        self._apply_changes(candidate, changes)
+        self._apply_changes(asset, changes)
+        return asset
+
+    # Durum geçişinin beklenen başlangıç durumundan yapılmasını doğrular.
+    @staticmethod
+    def _validate_transition(asset: AssetBase, expected: str, target: str) -> None:
+        if asset.status != expected:
+            raise ValueError(f"{asset.asset_id}: {asset.status} durumundan {target} durumuna geçilemez.")
+
+    # Tek bir varlığın durumunu kontrollü biçimde değiştirir.
+    def _change_status(self, asset_id: str, expected: str, target: str) -> AssetBase | None:
+        asset = self.get_asset(asset_id)
+        if asset is None:
+            return None
+        self._validate_transition(asset, expected, target)
+        asset.status = target
+        return asset
+
+    # Aktif varlığı simülasyon kapsamında ağdan izole eder.
+    def isolate_asset(self, asset_id: str) -> AssetBase | None:
+        return self._change_status(asset_id, "active", "isolated")
+
+    # İzole edilmiş varlığı yeniden aktif duruma getirir.
+    def restore_asset(self, asset_id: str) -> AssetBase | None:
+        return self._change_status(asset_id, "isolated", "active")
+
+    # Varlığı kalıcı olarak kullanım dışı bırakır.
+    def retire_asset(self, asset_id: str) -> AssetBase | None:
+        asset = self.get_asset(asset_id)
+        if asset is None:
+            return None
+        if asset.status == "retired":
+            raise ValueError("Varlık zaten kullanım dışıdır.")
+        asset.status = "retired"
+        return asset
+
+    # Yalnızca kullanım dışı varlığın kaydını siler.
+    def delete_asset(self, asset_id: str) -> AssetBase | None:
+        asset = self.get_asset(asset_id)
+        if asset is None:
+            return None
+        if asset.status != "retired":
+            raise ValueError("Yalnızca kullanım dışı varlıklar silinebilir.")
+        return self.__repository.delete(asset_id)
+
+    # Toplu durum değişikliği öncesinde tüm kimlikleri ve geçişleri doğrular.
+    def _prepare_transitions(self, asset_ids: list | tuple, expected: str, target: str) -> list[AssetBase] | None:
+        if not isinstance(asset_ids, (list, tuple)):
+            raise TypeError("Varlık kimlikleri liste veya tuple olmalıdır.")
+        assets = []
+        seen = set()
+        for asset_id in asset_ids:
+            asset = self.get_asset(asset_id)
+            if asset is None:
+                return None
+            if asset.asset_id in seen:
+                raise ValueError(f"Tekrarlanan varlık kimliği: {asset.asset_id}")
+            self._validate_transition(asset, expected, target)
+            seen.add(asset.asset_id)
+            assets.append(asset)
+        return assets
+
+    # Tüm geçişler doğrulandığında varlıkların durumlarını değiştirir.
+    def _change_many(self, asset_ids: list | tuple, expected: str, target: str) -> list[AssetBase] | None:
+        assets = self._prepare_transitions(asset_ids, expected, target)
+        if assets is None:
+            return None
+        for asset in assets:
+            asset.status = target
+        return assets
+
+    # Aktif varlıkları topluca izole eder.
+    def isolate_many(self, asset_ids: list | tuple) -> list[AssetBase] | None:
+        return self._change_many(asset_ids, "active", "isolated")
+
+    # İzole edilmiş varlıkları topluca aktif duruma getirir.
+    def restore_many(self, asset_ids: list | tuple) -> list[AssetBase] | None:
+        return self._change_many(asset_ids, "isolated", "active")
+
+    # Belirtilen birimin varlıklarını listeler.
+    def list_by_unit(self, owner_unit: str) -> list[AssetBase]:
+        return self.__repository.filter_by_unit(owner_unit)
+
+    # Yüksek kritiklikteki varlıkları listeler.
+    def list_critical_assets(self) -> list[AssetBase]:
+        return self.__repository.filter_by_criticality("high")
+
+    # Varlığın türe özgü risk hesaplama metodunu çağırır.
+    def calculate_asset_risk(self, asset_id: str) -> int | None:
+        asset = self.get_asset(asset_id)
+        if asset is None:
+            return None
+        return asset.calculate_risk_score()
+
+    # Risk puanının geçerli tam sayı aralığında olduğunu doğrular.
+    @staticmethod
+    def _validate_risk_score(score: int) -> int:
+        score = validate_integer(score, "risk_score", 0)
+        if score > 100:
+            raise ValueError("Risk puanı 100 değerini aşamaz.")
+        return score
+
+    # Risk puanını dört seviyeden birine dönüştürür.
+    @staticmethod
+    def get_risk_level(score: int) -> str:
+        score = AssetService._validate_risk_score(score)
+        if score < 25:
+            return "low"
+        if score < 50:
+            return "medium"
+        if score < 75:
+            return "high"
+        return "very_high"
+
+    # Rapor kapsamındaki varlıkları seçer.
+    def _risk_assets(self, include_retired: bool, owner_unit: str | None = None) -> list[AssetBase]:
+        validate_boolean(include_retired, "include_retired")
+        assets = self.__repository.get_all() if owner_unit is None else self.list_by_unit(owner_unit)
+        if include_retired:
+            return assets
+        return [asset for asset in assets if asset.status != "retired"]
+
+    # Risk puanına göre azalan, eşitlikte kimliğe göre artan sıralama yapar.
+    def rank_assets_by_risk(self, include_retired: bool = False, owner_unit: str | None = None) -> list[AssetBase]:
+        assets = self._risk_assets(include_retired, owner_unit)
+        return sorted(assets, key=lambda asset: (-asset.calculate_risk_score(), asset.asset_id))
+
+    # Belirtilen risk eşiğine ulaşan veya aşan varlıkları listeler.
+    def list_high_risk_assets(self, minimum_score: int = 50, include_retired: bool = False) -> list[AssetBase]:
+        minimum_score = self._validate_risk_score(minimum_score)
+        return [asset for asset in self.rank_assets_by_risk(include_retired) if asset.calculate_risk_score() >= minimum_score]
+
+    # Verilen varlıkların ortalama riskini hesaplar; boş grupta None döndürür.
+    @staticmethod
+    def _average_risk(assets: list[AssetBase]) -> float | None:
+        if not assets:
+            return None
+        return round(sum(asset.calculate_risk_score() for asset in assets) / len(assets), 2)
+
+    # Rapor kapsamındaki varlıkların ortalama riskini döndürür.
+    def calculate_average_risk(self, include_retired: bool = False, owner_unit: str | None = None) -> float | None:
+        return self._average_risk(self._risk_assets(include_retired, owner_unit))
+
+    # Varlıkların durumlarına göre dağılımını hesaplar.
+    @staticmethod
+    def _status_statistics(assets: list[AssetBase]) -> dict:
+        counts = dict.fromkeys(AssetBase.get_valid_statuses(), 0)
+        for asset in assets:
+            counts[asset.status] += 1
+        return counts
+
+    # Tüm envanterin durum dağılımını döndürür.
+    def get_status_statistics(self) -> dict:
+        return self._status_statistics(self.__repository.get_all())
+
+    # Varlıkların türlerine göre dağılımını hesaplar.
+    @staticmethod
+    def _type_statistics(assets: list[AssetBase]) -> dict:
+        counts = dict.fromkeys(("server", "workstation", "network_device"), 0)
+        for asset in assets:
+            asset_type = asset.get_details().get("asset_type", type(asset).__name__)
+            counts[asset_type] = counts.get(asset_type, 0) + 1
+        return counts
+
+    # Tüm envanterin tür dağılımını döndürür.
+    def get_type_statistics(self) -> dict:
+        return self._type_statistics(self.__repository.get_all())
+
+    # Varlıkların kritiklik dağılımını hesaplar.
+    @staticmethod
+    def _criticality_statistics(assets: list[AssetBase]) -> dict:
+        counts = dict.fromkeys(AssetBase.get_valid_criticalities(), 0)
+        for asset in assets:
+            counts[asset.criticality] += 1
+        return counts
+
+    # Envanter ve risk kapsamlarını ayrı tutarak özet oluşturur.
+    def _build_summary(self, assets: list[AssetBase], include_retired: bool) -> dict:
+        validate_boolean(include_retired, "include_retired")
+        risk_assets = assets if include_retired else [asset for asset in assets if asset.status != "retired"]
+        summary = {}
+        summary["total_assets"] = len(assets)
+        summary["status_counts"] = self._status_statistics(assets)
+        summary["type_counts"] = self._type_statistics(assets)
+        summary["criticality_counts"] = self._criticality_statistics(assets)
+        summary["risk_asset_count"] = len(risk_assets)
+        summary["average_risk"] = self._average_risk(risk_assets)
+        summary["high_risk_count"] = sum(asset.calculate_risk_score() >= 50 for asset in risk_assets)
+        summary["include_retired"] = include_retired
+        return summary
+
+    # Kurumun bütün varlıklarının envanter özetini oluşturur.
+    def get_inventory_summary(self, include_retired: bool = False) -> dict:
+        return self._build_summary(self.__repository.get_all(), include_retired)
+
+    # Belirtilen birimin envanter ve risk özetini oluşturur.
+    def get_unit_summary(self, owner_unit: str, include_retired: bool = False) -> dict:
+        owner_unit = AssetBase.validate_non_empty_string(owner_unit, "owner_unit")
+        summary = self._build_summary(self.list_by_unit(owner_unit), include_retired)
+        summary["owner_unit"] = owner_unit
+        return summary
+
+    # Her varlığın ayrıntılarını ve risk gerekçelerini sıralı rapora dönüştürür.
+    def get_risk_report(self, include_retired: bool = False, owner_unit: str | None = None) -> list[dict]:
+        report = []
+        for asset in self.rank_assets_by_risk(include_retired, owner_unit):
+            details = asset.get_details()
+            score = asset.calculate_risk_score()
+            details["risk_score"] = score
+            details["risk_level"] = self.get_risk_level(score)
+            details["risk_factors"] = asset.get_risk_factors() if hasattr(asset, "get_risk_factors") else None
+            report.append(details)
+        return report
