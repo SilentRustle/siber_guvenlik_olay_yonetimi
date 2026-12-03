@@ -1,4 +1,3 @@
-from app.modules.module_4.base import ResponseModuleError
 from app.modules.module_4.implementations import (
     ContainmentAction,
     EradicationAction,
@@ -76,7 +75,7 @@ def run_module_4_demo():
 
     try:
         service.update_action_status("ACT-101", "assigned")
-    except ResponseModuleError as err:
+    except (ValueError, TypeError) as err:
         print(f"\nBeklenen Durum Geçiş Hatası Yakalandı: {err}")
 
 

@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import datetime, date
 
 class ResponseActionBase(ABC):
     def __init__(self, action_id: str, incident_id: str, assignee: str, due_date: str,
@@ -172,9 +172,15 @@ class ResponseActionBase(ABC):
    
     @staticmethod
     def validate_date_format(date_text: str) -> bool:
-        if not isinstance(date_text, str):
+        if not isinstance(date_text, str) or len(date_text) != 10:
             return False
-        if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_text):
+        parts = date_text.split("-")
+        if len(parts) != 3:
+            return False
+        year, month, day = parts
+        if not (len(year) == 4 and len(month) == 2 and len(day) == 2):
+            return False
+        if not (year.isdigit() and month.isdigit() and day.isdigit()):
             return False
         try:
             datetime.strptime(date_text, "%Y-%m-%d")
@@ -185,10 +191,24 @@ class ResponseActionBase(ABC):
    
     @staticmethod
     def validate_identifier(identifier: str, prefix: str) -> bool:
-        if not isinstance(identifier, str) or not isinstance(prefix, str):
+        if not isinstance(identifier, str) or not isinstance(prefix, str) or not prefix:
             return False
-        pattern = rf"^{re.escape(prefix)}-[A-Za-z0-9_-]{{2,20}}$"
-        return bool(re.match(pattern, identifier))
+        expected_prefix = f"{prefix}-"
+        if not identifier.startswith(expected_prefix):
+            return False
+
+        code_part = identifier[len(expected_prefix):]
+        if not (2 <= len(code_part) <= 20):
+            return False
+
+        for ch in code_part:
+            if ch.isascii() and ch.isalnum():
+                continue
+            if ch in ("_", "-"):
+                continue
+            return False
+
+        return True
 
     
     @abstractmethod

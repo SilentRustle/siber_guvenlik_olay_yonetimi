@@ -1,18 +1,33 @@
-from typing import Dict, Any, List, Optional
 from app.modules.module_4.base import ResponseActionBase
 from app.modules.module_4.repository import ResponseRepository
+
 
 # Tehdidi sınırlandırmak için varlık izolasyonu yapan müdahale sınıfıdır.
 class ContainmentAction(ResponseActionBase):
     VALID_ISOLATION_MODES = ("network_quarantine", "account_lock", "vlan_block", "host_shutdown")
 
     # Sınırlandırma müdahalesini hedef varlık ve izolasyon modu ile başlatır.
-    def __init__(self, action_id: str, incident_id: str,  assignee: str, due_date: str, target_asset_id: str,
-        isolation_mode: str = "network_quarantine", requires_approval: bool = True, status: str = "assigned",
-        priority_level: int = 4, notes: Optional[List[str]] = None,
+    def __init__(
+        self,
+        action_id: str,
+        incident_id: str,
+        assignee: str,
+        due_date: str,
+        target_asset_id: str,
+        isolation_mode: str = "network_quarantine",
+        requires_approval: bool = True,
+        status: str = "assigned",
+        priority_level: int = 4,
+        notes: list[str] | None = None,
     ) -> None:
-        super().__init__(action_id=action_id, incident_id=incident_id, assignee=assignee, due_date=due_date,
-            status=status, priority_level=priority_level, notes=notes,
+        super().__init__(
+            action_id=action_id,
+            incident_id=incident_id,
+            assignee=assignee,
+            due_date=due_date,
+            status=status,
+            priority_level=priority_level,
+            notes=notes,
         )
         self.target_asset_id = target_asset_id
         self.isolation_mode = isolation_mode
@@ -29,9 +44,10 @@ class ContainmentAction(ResponseActionBase):
     def target_asset_id(self, value: str) -> None:
         if not isinstance(value, str) or not value.strip():
             raise ValueError("target_asset_id boş olamaz.")
-        if not self.validate_identifier(value.strip(), "AST"):
+        cleaned = value.strip()
+        if not self.validate_identifier(cleaned, "AST"):
             raise ValueError("target_asset_id 'AST-' ön eki ile başlamalıdır.")
-        self._target_asset_id = value.strip()
+        self._target_asset_id = cleaned
 
     # Uygulanan izolasyon yöntemini döndürür.
     @property
@@ -63,9 +79,9 @@ class ContainmentAction(ResponseActionBase):
         return self._is_asset_isolated
 
     # Sınırlandırma ve izolasyon işlemini yürütür.
-    def execute_response(self) -> Dict[str, Any]:
+    def execute_response(self) -> dict[str, object]:
         if self.status == "assigned":
-            self.status = "running"
+            self.status = "in_progress"
         self._is_asset_isolated = True
         self.status = "completed"
         self.add_note(f"{self._target_asset_id} varlığı '{self._isolation_mode}' modu ile izole edildi.")
@@ -100,7 +116,7 @@ class ContainmentAction(ResponseActionBase):
         )
 
     # Alt sınıf niteliklerini de içeren sözlük çıktısı üretir.
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         data = super().to_dict()
         data.update(
             {
@@ -114,17 +130,31 @@ class ContainmentAction(ResponseActionBase):
 
 
 # Tehdit unsurlarını sistemden tamamen temizleyen müdahale sınıfıdır.
-
 class EradicationAction(ResponseActionBase):
     VALID_CLEANUP_METHODS = ("malware_removal", "patch_deployment", "credential_reset", "artifact_wipe")
 
     # Temizleme müdahalesini temizleme yöntemi ve etkilenen bileşenlerle başlatır.
-    def __init__(self, action_id: str, incident_id: str, assignee: str, due_date: str, cleanup_method: str,
-        affected_components: List[str], verification_scan: bool = True, status: str = "assigned",
-        priority_level: int = 4, notes: Optional[List[str]] = None,
+    def __init__(
+        self,
+        action_id: str,
+        incident_id: str,
+        assignee: str,
+        due_date: str,
+        cleanup_method: str,
+        affected_components: list[str],
+        verification_scan: bool = True,
+        status: str = "assigned",
+        priority_level: int = 4,
+        notes: list[str] | None = None,
     ) -> None:
-        super().__init__(action_id=action_id, incident_id=incident_id, assignee=assignee, due_date=due_date,
-            status=status, priority_level=priority_level, notes=notes,
+        super().__init__(
+            action_id=action_id,
+            incident_id=incident_id,
+            assignee=assignee,
+            due_date=due_date,
+            status=status,
+            priority_level=priority_level,
+            notes=notes,
         )
         self.cleanup_method = cleanup_method
         self.affected_components = affected_components
@@ -145,17 +175,21 @@ class EradicationAction(ResponseActionBase):
 
     # Etkilenen bileşen listesinin kopyasını döndürür.
     @property
-    def affected_components(self) -> List[str]:
+    def affected_components(self) -> list[str]:
         return list(self._affected_components)
 
     # Etkilenen bileşen listesini boş olmayacak şekilde doğrulayarak atar.
     @affected_components.setter
-    def affected_components(self, value: List[str]) -> None:
+    def affected_components(self, value: list[str]) -> None:
         if not isinstance(value, list) or not value:
             raise ValueError("affected_components en az 1 bileşen içeren liste olmalıdır.")
-        cleaned = [item.strip() for item in value if isinstance(item, str) and item.strip()]
-        if len(cleaned) != len(value):
-            raise ValueError("Bileşen adları boş olmayan metinler olmalıdır.")
+        cleaned: list[str] = []
+        for item in value:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError("Bileşen adları boş olmayan metinler olmalıdır.")
+            comp = item.strip()
+            if comp not in cleaned:
+                cleaned.append(comp)
         self._affected_components = cleaned
 
     # Doğrulama taraması yapılıp yapılmayacağını döndürür.
@@ -176,9 +210,9 @@ class EradicationAction(ResponseActionBase):
         return self._threat_eliminated
 
     # Kök neden temizleme işlemini yürütür ve doğrular.
-    def execute_response(self) -> Dict[str, Any]:
+    def execute_response(self) -> dict[str, object]:
         if self.status == "assigned":
-            self.status = "running"
+            self.status = "in_progress"
         self._threat_eliminated = True
         self.status = "completed"
         comp_str = ", ".join(self._affected_components)
@@ -215,7 +249,7 @@ class EradicationAction(ResponseActionBase):
         )
 
     # Alt sınıf niteliklerini de içeren sözlük çıktısı üretir.
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         data = super().to_dict()
         data.update(
             {
@@ -229,17 +263,31 @@ class EradicationAction(ResponseActionBase):
 
 
 # Sistemleri yedekten geri döndürerek normal operasyona alan müdahale sınıfıdır.
-
 class RecoveryAction(ResponseActionBase):
     VALID_VALIDATION_LEVELS = ("basic", "service_health", "full_regression")
 
     # Kurtarma müdahalesini geri dönüş noktası ve doğrulama seviyesi ile başlatır.
-    def __init__(self, action_id: str, incident_id: str, assignee: str, due_date: str, restore_point: str,
-        target_service: str, validation_level: str = "service_health", status: str = "assigned",
-        priority_level: int = 3, notes: Optional[List[str]] = None,
+    def __init__(
+        self,
+        action_id: str,
+        incident_id: str,
+        assignee: str,
+        due_date: str,
+        restore_point: str,
+        target_service: str,
+        validation_level: str = "service_health",
+        status: str = "assigned",
+        priority_level: int = 3,
+        notes: list[str] | None = None,
     ) -> None:
-        super().__init__(action_id=action_id, incident_id=incident_id, assignee=assignee, due_date=due_date,
-            status=status, priority_level=priority_level, notes=notes,
+        super().__init__(
+            action_id=action_id,
+            incident_id=incident_id,
+            assignee=assignee,
+            due_date=due_date,
+            status=status,
+            priority_level=priority_level,
+            notes=notes,
         )
         self.restore_point = restore_point
         self.target_service = target_service
@@ -288,9 +336,9 @@ class RecoveryAction(ResponseActionBase):
         return self._service_restored
 
     # Sistem kurtarma ve servis doğrulama işlemini yürütür.
-    def execute_response(self) -> Dict[str, Any]:
+    def execute_response(self) -> dict[str, object]:
         if self.status == "assigned":
-            self.status = "running"
+            self.status = "in_progress"
         self._service_restored = True
         self.status = "completed"
         self.add_note(
@@ -324,7 +372,7 @@ class RecoveryAction(ResponseActionBase):
         )
 
     # Alt sınıf niteliklerini de içeren sözlük çıktısı üretir.
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         data = super().to_dict()
         data.update(
             {
@@ -342,8 +390,11 @@ class ResponseService:
     MAX_ACTIVE_TASKS_PER_ASSIGNEE = 5
 
     # Servis katmanını depo bağımlılığı ve dış modül doğrulama kayıtlarıyla başlatır.
-    def __init__(self, repository: Optional[ResponseRepository] = None,
-        valid_incident_ids: Optional[List[str]] = None, valid_asset_ids: Optional[List[str]] = None,
+    def __init__(
+        self,
+        repository: ResponseRepository | None = None,
+        valid_incident_ids: list[str] | None = None,
+        valid_asset_ids: list[str] | None = None,
     ) -> None:
         self._repository = repository if repository is not None else ResponseRepository()
         self._valid_incident_ids = set(valid_incident_ids) if valid_incident_ids is not None else None
@@ -365,49 +416,89 @@ class ResponseService:
             raise ValueError(f"Sistemde kayıtlı olmayan varlık kimliği: {asset_id}")
 
     # Yeni bir sınırlandırma görevi oluşturup depoya kaydeder.
-    def create_containment_action(self, action_id: str, incident_id: str, assignee: str, due_date: str, 
-        target_asset_id: str, isolation_mode: str = "network_quarantine", requires_approval: bool = True,
+    def create_containment_action(
+        self,
+        action_id: str,
+        incident_id: str,
+        assignee: str,
+        due_date: str,
+        target_asset_id: str,
+        isolation_mode: str = "network_quarantine",
+        requires_approval: bool = True,
         priority_level: int = 4,
     ) -> ContainmentAction:
         self._validate_incident_reference(incident_id)
         self._validate_asset_reference(target_asset_id)
         self._ensure_assignee_capacity(assignee)
-        action = ContainmentAction(action_id=action_id, incident_id=incident_id, assignee=assignee, due_date=due_date,
-            target_asset_id=target_asset_id, isolation_mode=isolation_mode, requires_approval=requires_approval,
+        action = ContainmentAction(
+            action_id=action_id,
+            incident_id=incident_id,
+            assignee=assignee,
+            due_date=due_date,
+            target_asset_id=target_asset_id,
+            isolation_mode=isolation_mode,
+            requires_approval=requires_approval,
             priority_level=priority_level,
         )
         self._repository.add(action)
         return action
 
     # Yeni bir kök neden temizleme görevi oluşturup depoya kaydeder.
-    def create_eradication_action(self, action_id: str, incident_id: str, assignee: str,
-        due_date: str, cleanup_method: str, affected_components: List[str], verification_scan: bool = True,
+    def create_eradication_action(
+        self,
+        action_id: str,
+        incident_id: str,
+        assignee: str,
+        due_date: str,
+        cleanup_method: str,
+        affected_components: list[str],
+        verification_scan: bool = True,
         priority_level: int = 4,
     ) -> EradicationAction:
         self._validate_incident_reference(incident_id)
         self._ensure_assignee_capacity(assignee)
-        action = EradicationAction(action_id=action_id, incident_id=incident_id, assignee=assignee,
-            due_date=due_date, cleanup_method=cleanup_method, affected_components=affected_components,
-            verification_scan=verification_scan, priority_level=priority_level,
+        action = EradicationAction(
+            action_id=action_id,
+            incident_id=incident_id,
+            assignee=assignee,
+            due_date=due_date,
+            cleanup_method=cleanup_method,
+            affected_components=affected_components,
+            verification_scan=verification_scan,
+            priority_level=priority_level,
         )
         self._repository.add(action)
         return action
 
     # Yeni bir sistem kurtarma görevi oluşturup depoya kaydeder.
-    def create_recovery_action(self, action_id: str, incident_id: str, assignee: str, due_date: str, restore_point: str,
-        target_service: str, validation_level: str = "service_health", priority_level: int = 3,
+    def create_recovery_action(
+        self,
+        action_id: str,
+        incident_id: str,
+        assignee: str,
+        due_date: str,
+        restore_point: str,
+        target_service: str,
+        validation_level: str = "service_health",
+        priority_level: int = 3,
     ) -> RecoveryAction:
         self._validate_incident_reference(incident_id)
         self._ensure_assignee_capacity(assignee)
-        action = RecoveryAction(action_id=action_id, incident_id=incident_id, assignee=assignee, due_date=due_date,
-            restore_point=restore_point, target_service=target_service, validation_level=validation_level,
+        action = RecoveryAction(
+            action_id=action_id,
+            incident_id=incident_id,
+            assignee=assignee,
+            due_date=due_date,
+            restore_point=restore_point,
+            target_service=target_service,
+            validation_level=validation_level,
             priority_level=priority_level,
         )
         self._repository.add(action)
         return action
 
     # Mevcut bir müdahale görevini yeni bir sorumluya yeniden atar.
-    def assign_action(self, action_id: str, new_assignee: str, note: Optional[str] = None) -> ResponseActionBase:
+    def assign_action(self, action_id: str, new_assignee: str, note: str | None = None) -> ResponseActionBase:
         action = self._repository.get_by_id(action_id)
         if action.status in ("completed", "failed"):
             raise ValueError("Tamamlanmış veya başarısız olmuş görev yeniden atanamaz.")
@@ -421,7 +512,8 @@ class ResponseService:
         return action
 
     # Müdahale görevinin durumunu günceller ve operasyonel not ekler.
-    def update_action_status(self, action_id: str, new_status: str, note: Optional[str] = None,
+    def update_action_status(
+        self, action_id: str, new_status: str, note: str | None = None
     ) -> ResponseActionBase:
         action = self._repository.get_by_id(action_id)
         previous_status = action.status
@@ -432,21 +524,21 @@ class ResponseService:
         return action
 
     # Belirtilen görevin execute_response adımını çok biçimli olarak çalıştırır.
-    def execute_action(self, action_id: str) -> Dict[str, Any]:
+    def execute_action(self, action_id: str) -> dict[str, object]:
         action = self._repository.get_by_id(action_id)
         result = action.execute_response()
         self._repository.update(action)
         return result
 
     # Teslim tarihi geçmiş görevleri öncelik sırasına göre listeler.
-    def list_overdue_actions(self, reference_date: Optional[str] = None) -> List[ResponseActionBase]:
+    def list_overdue_actions(self, reference_date: str | None = None) -> list[ResponseActionBase]:
         overdue_list = self._repository.filter_overdue(reference_date)
         return sorted(overdue_list, key=lambda act: (-act.priority_level, act.due_date))
 
     # Sorumlu personelin aktif görev sayısı ve efor puanına göre iş yükünü hesaplar.
-    def calculate_assignee_workload(self, assignee: str) -> Dict[str, Any]:
+    def calculate_assignee_workload(self, assignee: str) -> dict[str, object]:
         tasks = self._repository.filter_by_assignee(assignee)
-        active_tasks = [t for t in tasks if t.status in ("assigned", "running")]
+        active_tasks = [t for t in tasks if t.status in ("assigned", "in_progress")]
         completed_tasks = [t for t in tasks if t.status == "completed"]
         failed_tasks = [t for t in tasks if t.status == "failed"]
         active_effort = round(sum(t.calculate_effort_score() for t in active_tasks), 2)
@@ -464,8 +556,9 @@ class ResponseService:
         }
 
     # Bir güvenlik olayına ait tüm müdahale adımlarını analiz ederek rapor üretir.
-    def generate_incident_response_report(self, incident_id: str, reference_date: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    def generate_incident_response_report(
+        self, incident_id: str, reference_date: str | None = None
+    ) -> dict[str, object]:
         actions = self._repository.filter_by_incident(incident_id)
         if not actions:
             raise ValueError(f"'{incident_id}' olayına ait müdahale görevi bulunamadı.")
@@ -480,7 +573,7 @@ class ResponseService:
             for a in actions
             if isinstance(a, ContainmentAction) and a.is_asset_isolated
         ]
-        can_close_incident = (completed == total) and (total > 0)
+        can_close_incident = (completed == total) and (failed == 0) and (total > 0)
         playbook_steps = [a.generate_playbook_step() for a in actions]
         return {
             "incident_id": incident_id,
@@ -496,7 +589,7 @@ class ResponseService:
         }
 
     # Bir olayın kapatılmaya uygun olup olmadığını ve izole edilen varlıkları döndürür.
-    def evaluate_incident_closure_readiness(self, incident_id: str) -> Dict[str, Any]:
+    def evaluate_incident_closure_readiness(self, incident_id: str) -> dict[str, object]:
         report = self.generate_incident_response_report(incident_id)
         return {
             "incident_id": incident_id,
@@ -510,7 +603,7 @@ class ResponseService:
         if not isinstance(assignee, str) or len(assignee.strip()) < 3:
             raise ValueError("Geçerli bir sorumlu adı girilmelidir.")
         existing = self._repository.filter_by_assignee(assignee)
-        active_count = sum(1 for act in existing if act.status in ("assigned", "running"))
+        active_count = sum(1 for act in existing if act.status in ("assigned", "in_progress"))
         if active_count >= self.MAX_ACTIVE_TASKS_PER_ASSIGNEE:
             raise ValueError(
                 f"'{assignee}' sorumlusu maksimum aktif görev kapasitesine ({self.MAX_ACTIVE_TASKS_PER_ASSIGNEE}) ulaştı."
