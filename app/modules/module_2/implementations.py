@@ -1,7 +1,7 @@
 from datetime import date
 from .base import VulnerabilityBase
 from .repository import Repository
-# from ..module_1.implementations import AssetService
+from ..module_1.implementations import AssetService
 
 ## ------------------------- Sub Classes -------------------------##
 
@@ -121,12 +121,19 @@ class WeakPasswordVulnerability(VulnerabilityBase):
 
 # Zafiyet kayıtları üzerindeki iş kurallarını ve sorguları yöneten servis
 class VulnerabilityServices:
+    _asset_service: AssetService | None = None
+
     # Zafiyeti kayıt kurallarından geçirip depoya ekler
-    @staticmethod
-    def register_vulnerability(vulnerability: VulnerabilityBase) -> None:
-        # Asset Control Here
-        #
-        #
+    @classmethod
+    def register_vulnerability(cls, vulnerability: VulnerabilityBase) -> None:
+        if cls._asset_service is None:
+            raise ValueError(
+                "Asset service has not been set. To register vulnerability you need to "
+                "set AssetService class inside of VulnerabilityServices"
+                )
+
+        if cls._asset_service.get_asset(vulnerability.asset_id) is None:
+            raise ValueError("Given asset_id doesn't match inside of AssetRepository")
 
         Repository.add(vulnerability)
 

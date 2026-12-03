@@ -7,11 +7,18 @@ from .implementations import (
     VulnerabilityServices,
 )
 
+class FakeAssetService:
+    def get_asset(self, asset_id: str) -> bool:
+        return True
+
 
 # Modül 2'nin tek başına çalışan kullanım senaryosunu adım adım çalıştırır
 def main() -> None:
     today = date.today()
+
     service = VulnerabilityServices
+    previous_asset_service = service._asset_service
+    service._asset_service = FakeAssetService()
 
     print("===== 1) Creating 10 vulnerabilities =====\n")
     v1 = SoftwareVulnerability(vuln_id="V1", asset_id="srv-01", title="Outdated Apache", severity_score=9.8, due_date=today - timedelta(days=10), software_name="Apache", software_version="2.4.49")
@@ -133,6 +140,8 @@ def main() -> None:
     print(f"Expired  : {report['expired']}")
     print(f"By status: {report['by_status']}")
     print(f"By level : {report['by_level']}")
+
+    service._asset_service = previous_asset_service
 
 
 if __name__ == "__main__":
