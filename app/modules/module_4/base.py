@@ -1,11 +1,20 @@
 from abc import ABC, abstractmethod
-from datetime import datetime, date
+from datetime import date, datetime
+
 
 class ResponseActionBase(ABC):
-    def __init__(self, action_id: str, incident_id: str, assignee: str, due_date: str,
-        status: str = "assigned", priority_level: int = 2, notes: list[str] | None = None,
-    ) -> None:
+    VALID_STATUSES: tuple[str, ...] = ("assigned", "in_progress", "completed", "failed")
+    ALLOWED_TRANSITIONS: dict[str, tuple[str, ...]] = {
+        "assigned": ("in_progress", "failed"),
+        "in_progress": ("completed", "failed"),
+        "completed": (),
+        "failed": ("assigned",),
+    }
 
+    def __init__(self, action_id: str, incident_id: str, assignee: str, due_date: str,
+            status: str = "assigned", priority_level: int = 2, notes: list[str] | None = None,
+            ) -> None:
+        
         self.action_id = action_id
         self.incident_id = incident_id
         self.assignee = assignee
@@ -33,7 +42,6 @@ class ResponseActionBase(ABC):
     def incident_id(self) -> str:
         return self._incident_id
 
-
     @incident_id.setter
     def incident_id(self, value: str) -> None:
         if not isinstance(value, str) or not value.strip():
@@ -42,36 +50,30 @@ class ResponseActionBase(ABC):
             raise ValueError("incident_id 'INC-' ön eki ile başlamalıdır.")
         self._incident_id = value.strip()
 
-    
     @property
     def assignee(self) -> str:
         return self._assignee
 
-  
     @assignee.setter
     def assignee(self, value: str) -> None:
         if not isinstance(value, str) or len(value.strip()) < 3:
             raise ValueError("assignee en az 3 karakterli geçerli bir isim olmalıdır.")
         self._assignee = value.strip()
 
- 
     @property
     def due_date(self) -> str:
         return self._due_date
 
-  
     @due_date.setter
     def due_date(self, value: str) -> None:
         if not isinstance(value, str) or not self.validate_date_format(value.strip()):
             raise ValueError("due_date 'YYYY-MM-DD' formatında geçerli bir tarih olmalıdır.")
         self._due_date = value.strip()
 
-  
     @property
     def status(self) -> str:
         return self._status
 
-  
     @status.setter
     def status(self, new_status: str) -> None:
         if not isinstance(new_status, str) or new_status not in self.VALID_STATUSES:
@@ -89,40 +91,34 @@ class ResponseActionBase(ABC):
         elif new_status == "assigned":
             self._completed_at = None
 
-   
     @property
     def priority_level(self) -> int:
         return self._priority_level
 
- 
     @priority_level.setter
     def priority_level(self, value: int) -> None:
         if not isinstance(value, int) or isinstance(value, bool) or not (1 <= value <= 5):
             raise ValueError("priority_level 1 ile 5 arasında bir tam sayı olmalıdır.")
         self._priority_level = value
 
-  
     @property
     def created_at(self) -> str:
         return self._created_at
-
 
     @property
     def completed_at(self) -> str | None:
         return self._completed_at
 
-
     @property
     def notes(self) -> list[str]:
         return list(self._notes)
-   # Göreve yeni bir operasyonel not ekler.
+
     def add_note(self, note: str) -> None:
         if not isinstance(note, str) or not note.strip():
             raise ValueError("Eklenecek not boş olamaz.")
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
         self._notes.append(f"[{timestamp}] {note.strip()}")
 
-   
     def is_overdue(self, reference_date: str | None = None) -> bool:
         if self._status in ("completed", "failed"):
             return False
@@ -141,7 +137,6 @@ class ResponseActionBase(ABC):
         ref_obj = datetime.strptime(ref_str, "%Y-%m-%d").date()
         return (due_obj - ref_obj).days
 
-    
     def to_dict(self) -> dict[str, object]:
         return {
             "action_type": self.__class__.__name__,
@@ -157,19 +152,16 @@ class ResponseActionBase(ABC):
             "estimated_effort": self.calculate_effort_score(),
         }
 
-    
     @classmethod
     def get_supported_statuses(cls) -> list[str]:
         return list(cls.VALID_STATUSES)
 
-   
     @classmethod
     def get_allowed_next_statuses(cls, current_status: str) -> list[str]:
         if current_status not in cls.ALLOWED_TRANSITIONS:
             raise ValueError(f"Bilinmeyen durum: {current_status}")
         return list(cls.ALLOWED_TRANSITIONS[current_status])
 
-   
     @staticmethod
     def validate_date_format(date_text: str) -> bool:
         if not isinstance(date_text, str) or len(date_text) != 10:
@@ -188,7 +180,6 @@ class ResponseActionBase(ABC):
         except ValueError:
             return False
 
-   
     @staticmethod
     def validate_identifier(identifier: str, prefix: str) -> bool:
         if not isinstance(identifier, str) or not isinstance(prefix, str) or not prefix:
@@ -197,7 +188,7 @@ class ResponseActionBase(ABC):
         if not identifier.startswith(expected_prefix):
             return False
 
-        code_part = identifier[len(expected_prefix):]
+        code_part = identifier[len(expected_prefix) :]
         if not (2 <= len(code_part) <= 20):
             return False
 
@@ -210,22 +201,18 @@ class ResponseActionBase(ABC):
 
         return True
 
-    
     @abstractmethod
     def execute_response(self) -> dict[str, object]:
         pass
-
 
     @abstractmethod
     def calculate_effort_score(self) -> float:
         pass
 
-   
     @abstractmethod
     def generate_playbook_step(self) -> str:
         pass
 
-   
     def __str__(self) -> str:
         return (
             f"[{self.__class__.__name__}] {self._action_id} "

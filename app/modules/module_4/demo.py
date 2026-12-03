@@ -7,8 +7,7 @@ from app.modules.module_4.implementations import (
 from app.modules.module_4.repository import ResponseRepository
 
 
-# Modül 4 müdahale yönetim yaşam döngüsünü uçtan uca gösteren demo senaryosu.
-def run_module_4_demo():
+def run_module_4_demo() -> None:
     repository = ResponseRepository()
     service = ResponseService(repository=repository, max_active_tasks_per_assignee=4)
 
@@ -26,8 +25,8 @@ def run_module_4_demo():
         assignee="Zeynep Kaya",
         due_date="2026-12-06",
         cleanup_method="malware_removal",
-        affected_component="web_app_service",
-        requires_reboot=True,
+        affected_components=["web_app_service"],
+        verification_scan=True,
     )
     recovery = RecoveryAction(
         action_id="ACT-103",
@@ -35,8 +34,8 @@ def run_module_4_demo():
         assignee="Ahmet Yılmaz",
         due_date="2026-12-07",
         restore_point="SNAP-2026-12-01-CLEAN",
-        validation_level="full_integrity",
-        estimated_downtime_minutes=45,
+        target_service="web_app_service",
+        validation_level="full_regression",
     )
     overdue_task = ContainmentAction(
         action_id="ACT-104",
