@@ -4,21 +4,30 @@ from .implementations import (
     SoftwareVulnerability,
     ConfigurationVulnerability,
     WeakPasswordVulnerability,
-    VulnerabilityServices,
+    VulnerabilityService,
 )
 
+
+# Demo'da her varlığı envanterde var sayan sahte varlık servisi
 class FakeAssetService:
+    # Her varlık kimliği için True döndürür
     def get_asset(self, asset_id: str) -> bool:
         return True
 
 
-# Modül 2'nin tek başına çalışan kullanım senaryosunu adım adım çalıştırır
-def main() -> None:
-    today = date.today()
+# Sahte varlık servisiyle demoyu çalıştırır ve önceki servisi geri yükler
+def run_demo() -> None:
+    previous_asset_service = VulnerabilityService._asset_service
+    VulnerabilityService.set_asset_service(FakeAssetService())
 
-    service = VulnerabilityServices
-    previous_asset_service = service._asset_service
-    service._asset_service = FakeAssetService()
+    _demo()
+
+    VulnerabilityService.set_asset_service(previous_asset_service)
+
+
+# Modül 2'nin tek başına çalışan kullanım senaryosunu adım adım çalıştırır
+def _demo() -> None:
+    today = date.today()
 
     print("===== 1) Creating 10 vulnerabilities =====\n")
     v1 = SoftwareVulnerability(vuln_id="V1", asset_id="srv-01", title="Outdated Apache", severity_score=9.8, due_date=today - timedelta(days=10), software_name="Apache", software_version="2.4.49")
@@ -38,13 +47,13 @@ def main() -> None:
     print("\n===== 2) Registering vulnerabilities =====\n")
     for v in vulnerabilities:
         try:
-            service.register_vulnerability(v)
+            VulnerabilityService.register_vulnerability(v)
             print(f"[SUCCESS] {v.vuln_id} registered.")
         except (ValueError, TypeError) as error:
             print(f"[FAILED]  {v.vuln_id} could not be registered: {error}")
 
     try:
-        service.register_vulnerability(v1)
+        VulnerabilityService.register_vulnerability(v1)
         print("[SUCCESS] V1 registered a second time.")
     except (ValueError, TypeError) as error:
         print(f"[FAILED]  V1 could not be registered a second time: {error}")
@@ -72,7 +81,7 @@ def main() -> None:
     for v, new_status in [(v2, "in_fix"), (v2, "fixed"), (v3, "fixed"), (v4, "accepted"), (v4, "open"), (v4, "fixed"), (v6, "closed"), (v99, "in_fix")]:
         old_status = v.status
         try:
-            service.change_status(v.vuln_id, new_status)
+            VulnerabilityService.change_status(v.vuln_id, new_status)
             print(f"[SUCCESS] {v.vuln_id}: {old_status} -> {new_status}")
         except (ValueError, TypeError) as error:
             print(f"[FAILED]  {v.vuln_id}: {old_status} -> {new_status} (error: {error})")
@@ -81,7 +90,7 @@ def main() -> None:
     for v, new_score in [(v8, 9.5), (v8, -2), (v3, "high"), (v99, 7.0)]:
         old_score, old_level = v.severity_score, v.severity_level
         try:
-            service.change_severity_score(v.vuln_id, new_score)
+            VulnerabilityService.change_severity_score(v.vuln_id, new_score)
             print(f"[SUCCESS] {v.vuln_id}: {old_score} ({old_level}) -> {v.severity_score} ({v.severity_level})")
         except (ValueError, TypeError) as error:
             print(f"[FAILED]  {v.vuln_id}: {old_score} ({old_level}) -> {new_score!r} (error: {error})")
@@ -90,18 +99,18 @@ def main() -> None:
     for v, new_title in [(v6, "Host firewall disabled"), (v6, "   "), (v5, None)]:
         old_title = v.title
         try:
-            service.change_title(v.vuln_id, new_title)
+            VulnerabilityService.change_title(v.vuln_id, new_title)
             print(f"[SUCCESS] {v.vuln_id}: {old_title!r} -> {v.title!r}")
         except (ValueError, TypeError) as error:
             print(f"[FAILED]  {v.vuln_id}: {old_title!r} -> {new_title!r} (error: {error})")
 
     print("\n===== 7) Finding and removing =====\n")
     for v in [v7, v99]:
-        print(f"Find {v.vuln_id}: {service.find_vulnerability(v.vuln_id)!r}")
+        print(f"Find {v.vuln_id}: {VulnerabilityService.find_vulnerability(v.vuln_id)!r}")
 
     for v in [v10, v10]:
         try:
-            service.remove_vulnerability(v.vuln_id)
+            VulnerabilityService.remove_vulnerability(v.vuln_id)
             print(f"[SUCCESS] {v.vuln_id}: registered -> removed")
         except (ValueError, TypeError) as error:
             print(f"[FAILED]  {v.vuln_id}: could not be removed (error: {error})")
@@ -109,40 +118,38 @@ def main() -> None:
     print("\n===== 8) Determining severity level =====\n")
     for score in [0, 3.9, 4.0, 7.0, 9.0, 11]:
         try:
-            print(f"[SUCCESS] score {score} -> {service.determine_severity_level(score)}")
+            print(f"[SUCCESS] score {score} -> {VulnerabilityService.determine_severity_level(score)}")
         except (ValueError, TypeError) as error:
             print(f"[FAILED]  score {score}: {error}")
 
     print("\n===== 9) Listing =====\n")
     print("Vulnerabilities of srv-01 (highest score first):")
-    for v in service.list_by_asset("srv-01"):
+    for v in VulnerabilityService.list_by_asset("srv-01"):
         print(f"  {v}")
 
     print("Only open vulnerabilities of srv-01:")
-    for v in service.list_by_asset("srv-01", only_open=True):
+    for v in VulnerabilityService.list_by_asset("srv-01", only_open=True):
         print(f"  {v}")
 
     print("Expired vulnerabilities:")
-    for v in service.list_expired_vulnerabilities():
+    for v in VulnerabilityService.list_expired_vulnerabilities():
         print(f"  {v}")
 
     print("\n===== 10) Averages and priorities =====\n")
-    print(f"Average open score of srv-01: {service.calculate_average_severity_score_of('srv-01')}")
-    print(f"Assets by priority: {service.prioritize()}")
+    print(f"Average open score of srv-01: {VulnerabilityService.calculate_average_severity_score_of('srv-01')}")
+    print(f"Assets by priority: {VulnerabilityService.prioritize()}")
 
     print("\n===== 11) Polymorphism: same call, different behaviour =====\n")
     for v in vulnerabilities[:9]:
         print(f"{v.vuln_id} ({type(v).__name__}) fix in {v.default_fix_days()} day(s): {v.fix_advice()}")
 
     print("\n===== 12) Summary report =====\n")
-    report = service.summary_report()
+    report = VulnerabilityService.summary_report()
     print(f"Total    : {report['total']}")
     print(f"Expired  : {report['expired']}")
     print(f"By status: {report['by_status']}")
     print(f"By level : {report['by_level']}")
 
-    service._asset_service = previous_asset_service
-
 
 if __name__ == "__main__":
-    main()
+    run_demo()

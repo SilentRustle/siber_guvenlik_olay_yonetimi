@@ -3,17 +3,15 @@ from .implementations import (
     SoftwareVulnerability,
     ConfigurationVulnerability,
     WeakPasswordVulnerability,
-    VulnerabilityServices,
+    VulnerabilityService,
 )
-from .repository import Repository
-from .demo import main
+from .repository import VulnerabilityRepository
 
 __all__ = [
     "VulnerabilityBase",
     "SoftwareVulnerability",
     "ConfigurationVulnerability",
     "WeakPasswordVulnerability",
-    "VulnerabilityServices",
-    "Repository",
-    "main",
+    "VulnerabilityService",
+    "VulnerabilityRepository",
 ]

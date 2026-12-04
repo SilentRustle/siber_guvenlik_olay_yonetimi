@@ -1,7 +1,7 @@
 from datetime import date
+
 from .base import VulnerabilityBase
-from .repository import Repository
-from ..module_1.implementations import AssetService
+from .repository import VulnerabilityRepository
 
 ## ------------------------- Sub Classes -------------------------##
 
@@ -120,34 +120,42 @@ class WeakPasswordVulnerability(VulnerabilityBase):
 ## ------------------------- Service Classes ------------------------- ##
 
 # Zafiyet kayıtları üzerindeki iş kurallarını ve sorguları yöneten servis
-class VulnerabilityServices:
-    _asset_service: AssetService | None = None
+class VulnerabilityService:
+    _asset_service: object | None = None
+
+    # Kayıt sırasında varlık kontrolü için kullanılacak servisi ayarlar
+    @classmethod
+    def set_asset_service(cls, asset_service: object | None) -> None:
+        if asset_service is not None and not callable(getattr(asset_service, "get_asset", None)):
+            raise TypeError("asset_service must provide a get_asset(asset_id) method.")
+        cls._asset_service = asset_service
+
 
     # Zafiyeti kayıt kurallarından geçirip depoya ekler
     @classmethod
     def register_vulnerability(cls, vulnerability: VulnerabilityBase) -> None:
         if cls._asset_service is None:
             raise ValueError(
-                "Asset service has not been set. To register vulnerability you need to "
-                "set AssetService class inside of VulnerabilityServices"
-                )
+                "Asset service is not set. "
+                "Call VulnerabilityService.set_asset_service() first."
+            )
 
         if cls._asset_service.get_asset(vulnerability.asset_id) is None:
             raise ValueError("Given asset_id doesn't match inside of AssetRepository")
 
-        Repository.add(vulnerability)
+        VulnerabilityRepository.add(vulnerability)
 
 
     # ID'si verilen zafiyeti depodan siler
     @staticmethod
     def remove_vulnerability(vuln_id: str) -> None:
-        Repository.remove(vuln_id)
+        VulnerabilityRepository.remove(vuln_id)
 
 
     # ID ile zafiyeti bulur, yoksa None döndürür
     @staticmethod
     def find_vulnerability(vuln_id: str) -> VulnerabilityBase | None:
-        return Repository.find(vuln_id)
+        return VulnerabilityRepository.find(vuln_id)
 
 
     # Kayıtlı zafiyetin başlığını değiştirir
@@ -179,7 +187,7 @@ class VulnerabilityServices:
     @classmethod
     def list_by_asset(cls, asset_id: str, descending: bool = True,
             only_open: bool = False) -> list[VulnerabilityBase]:
-        vulnerabilities = Repository.filter_by_asset(asset_id)
+        vulnerabilities = VulnerabilityRepository.filter_by_asset(asset_id)
 
         if only_open:
             vulnerabilities = [v for v in vulnerabilities if cls._is_status_open(v.status)]
@@ -190,7 +198,8 @@ class VulnerabilityServices:
     # Son tarihi geçmiş ve kapatılmamış zafiyetleri tarihe göre listeler
     @classmethod
     def list_expired_vulnerabilities(cls, descending: bool = False) -> list[VulnerabilityBase]:
-        vulnerabilities = [v for v in Repository.get_all() if cls._is_status_open(v.status)]
+        vulnerabilities = [v for v in VulnerabilityRepository.get_all() 
+                           if cls._is_status_open(v.status)]
 
         expired_vulnerabilities = [v for v in vulnerabilities if date.today() > v.due_date]
 
@@ -200,7 +209,7 @@ class VulnerabilityServices:
     # Bir varlıktaki açık zafiyetlerin ortalama puanını hesaplar
     @classmethod
     def calculate_average_severity_score_of(cls, asset_id: str) -> float:
-        vulnerabilities = Repository.filter_by_asset(asset_id)
+        vulnerabilities = VulnerabilityRepository.filter_by_asset(asset_id)
 
         list_of_scores = [s.severity_score for s in vulnerabilities
                           if cls._is_status_open(s.status)]
@@ -212,7 +221,7 @@ class VulnerabilityServices:
     @classmethod
     def prioritize(cls) -> list[tuple[str, float]]:
         priority_list_unordered = [(a, cls.calculate_average_severity_score_of(a))
-                                   for a in Repository.get_all_asset_ids()]
+                                   for a in VulnerabilityRepository.get_all_asset_ids()]
 
         return sorted(priority_list_unordered, key=lambda score: score[1], reverse=True)
 
@@ -220,13 +229,13 @@ class VulnerabilityServices:
     # Tüm zafiyetlerin durum, derece ve gecikme özetini üretir
     @classmethod
     def summary_report(cls) -> dict:
-        vulnerabilities = Repository.get_all()
+        vulnerabilities = VulnerabilityRepository.get_all()
 
         return {
             "total": len(vulnerabilities),
-            "by_status": {s: len(Repository.filter_by_status(s))
+            "by_status": {s: len(VulnerabilityRepository.filter_by_status(s))
                           for s in VulnerabilityBase.get_valid_statuses()},
-            "by_level": {lvl: len(Repository.filter_by_severity_level(lvl))
+            "by_level": {lvl: len(VulnerabilityRepository.filter_by_severity_level(lvl))
                          for lvl in VulnerabilityBase.get_valid_severity_levels()},
             "expired": len(cls.list_expired_vulnerabilities()),
             "items": [f"{v}\n  Advice: {v.fix_advice()}" for v in vulnerabilities],
@@ -242,7 +251,7 @@ class VulnerabilityServices:
     # ID ile zafiyeti bulur, yoksa hata fırlatır
     @staticmethod
     def _get_vulnerability(vuln_id: str) -> VulnerabilityBase:
-        vulnerability = Repository.find(vuln_id)
+        vulnerability = VulnerabilityRepository.find(vuln_id)
 
         if vulnerability is None:
             raise ValueError(f"Given id ({vuln_id}) doesn't match id inside of repository.")
