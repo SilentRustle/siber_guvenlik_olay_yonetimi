@@ -229,5 +229,94 @@ class TestNetworkDeviceAsset(AssetFixture):
 
 
 # Sözlük tabanlı envanter işlemlerini test eder.
+class TestAssetRepository(AssetFixture):
+    def test_empty_repository(self):
+        self.assertEqual(self.repository.count(), 0)
+        self.assertEqual(self.repository.get_all(), [])
+        self.assertIsNone(self.repository.find_by_id('missing'))
+        self.assertFalse(self.repository.exists('missing'))
+
+    def test_add_and_find(self):
+        self.repository.add(self.server)
+        self.assertIs(self.repository.find_by_id(' SRV-001 '), self.server)
+        self.assertTrue(self.repository.exists('SRV-001'))
+        self.assertEqual(self.repository.count(), 1)
+
+    def test_duplicate_id(self):
+        self.repository.add(self.server)
+        with self.assertRaises(ValueError):
+            self.repository.add(ServerAsset.from_dict(self.server.get_details()))
+        self.assertIs(self.repository.find_by_id('SRV-001'), self.server)
+
+    def test_wrong_asset_type(self):
+        with self.assertRaises(TypeError):
+            self.repository.add({'asset_id': 'A'})
+        self.assertEqual(self.repository.count(), 0)
+
+    def test_duplicate_ip_allowed(self):
+        self.workstation.ip_address = self.server.ip_address
+        self.repository.add_many([self.server, self.workstation])
+        self.assertEqual(self.repository.find_by_ip(self.server.ip_address), [self.server, self.workstation])
+
+    def test_delete(self):
+        self.repository.add(self.server)
+        self.assertIs(self.repository.delete('SRV-001'), self.server)
+        self.assertFalse(self.repository.exists('SRV-001'))
+
+    def test_delete_missing(self):
+        with self.assertRaises(KeyError):
+            self.repository.delete('missing')
+
+    def test_bulk_add_success(self):
+        self.repository.add_many((self.server, self.workstation, self.network))
+        self.assertEqual(self.repository.get_all(), [self.server, self.workstation, self.network])
+
+    def test_bulk_existing_id_atomic(self):
+        self.repository.add(self.server)
+        with self.assertRaises(ValueError):
+            self.repository.add_many([self.workstation, self.server])
+        self.assertEqual(self.repository.get_all(), [self.server])
+
+    def test_bulk_repeated_id_atomic(self):
+        with self.assertRaises(ValueError):
+            self.repository.add_many([self.server, self.workstation, self.server])
+        self.assertEqual(self.repository.count(), 0)
+
+    def test_bulk_invalid_object_atomic(self):
+        self.repository.add(self.server)
+        with self.assertRaises(TypeError):
+            self.repository.add_many([self.workstation, None])
+        self.assertEqual(self.repository.get_all(), [self.server])
+
+    def test_filter_status_and_criticality(self):
+        self.network.status = 'isolated'
+        self.repository.add_many([self.server, self.workstation, self.network])
+        self.assertEqual(self.repository.filter_by_status('ISOLATED'), [self.network])
+        self.assertEqual(self.repository.filter_by_criticality('high'), [self.server, self.network])
+
+    def test_filter_unit_name_and_type(self):
+        self.repository.add_many([self.server, self.workstation, self.network])
+        self.assertEqual(self.repository.filter_by_unit('BİLGİ İŞLEM'), [self.server, self.network])
+        self.assertEqual(self.repository.search_by_name('SUNUCU'), [self.server])
+        self.assertEqual(self.repository.filter_by_type('workstation'), [self.workstation])
+
+    def test_multi_filter(self):
+        self.network.status = 'isolated'
+        self.repository.add_many([self.server, self.workstation, self.network])
+        self.assertEqual(self.repository.filter_assets(criticality='high', status='active', owner_unit='bilgi işlem'), [self.server])
+        self.assertEqual(self.repository.filter_assets(status='retired'), [])
+
+    def test_invalid_filters(self):
+        for criteria in ({'status': 'bad'}, {'criticality': 'bad'}, {'asset_type': 'bad'}, {'ip_address': '999.1.1.1'}):
+            with self.subTest(criteria=criteria):
+                with self.assertRaises(ValueError):
+                    self.repository.filter_assets(**criteria)
+
+    def test_list_independence(self):
+        self.repository.add(self.server)
+        result = self.repository.get_all()
+        result.clear()
+        self.assertEqual(self.repository.count(), 1)
 if __name__ == '__main__':
     unittest.main()
+
