@@ -1,33 +1,19 @@
-from app.modules.module_1.base import AssetBase
-from app.modules.module_1.implementations import (
-    WorkstationAsset,
-    ServerAsset,
-    NetworkDeviceAsset,
-    AssetService,
-)
-from app.modules.module_1.repository import AssetRepository
+from app.modules import module_1
 
-from app.modules.module_2 import (
-    VulnerabilityBase,
-    SoftwareVulnerability,
-    ConfigurationVulnerability,
-    WeakPasswordVulnerability,
-    VulnerabilityServices,
-    Repository,
-    main as run_vulnerability_demo,
-)
+from app.modules import module_2
 
-# from app.modules.module_3.demo import 
+from app.modules import module_3
 
-# from app.modules.module_4.demo import run_module_4_demo
+from app.modules import module_4
 
+asset_service = module_1.AssetService(module_1.AssetRepository())
+vulnerability_service = module_2.VulnerabilityService
+# incident_service = module_3.IncidentService(module_3.IncidentRepository())
+# response_service = module_4.ResponseService(module_4.ResponseRepository())
 
-def setup_vulnerability_service() -> None:
-    VulnerabilityServices._asset_service = AssetService(AssetRepository())
+def setup() -> None:
+    vulnerability_service.set_asset_service(asset_service)
 
 
 if __name__ == "__main__":
-    setup_vulnerability_service()
-
-    # run_vulnerability_demo()
-    # run_module_4_demo()
+    setup()
