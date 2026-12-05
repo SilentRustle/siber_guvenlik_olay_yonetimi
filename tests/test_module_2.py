@@ -6,9 +6,9 @@ from app.modules.module_2.implementations import (
     SoftwareVulnerability,
     ConfigurationVulnerability,
     WeakPasswordVulnerability,
-    VulnerabilityServices,
+    VulnerabilityService,
 )
-from app.modules.module_2.repository import Repository
+from app.modules.module_2.repository import VulnerabilityRepository
 
 
 # Testlerde ortak alanları tekrar yazmamak için varsayılan değerleri döndürür
@@ -31,6 +31,20 @@ def make_configuration(**overrides) -> ConfigurationVulnerability:
 # Varsayılan değerlerle zayıf şifre zafiyeti oluşturur
 def make_weak_password(**overrides) -> WeakPasswordVulnerability:
     return WeakPasswordVulnerability(**{"account_name": "user01", **common_fields(**overrides)})
+
+
+# Demo'da her varlığı envanterde var sayan sahte varlık servisi
+class FakeAssetService:
+    # Her varlık kimliği için True döndürür
+    def get_asset(self, asset_id: str) -> bool:
+        return True
+
+
+# Hiçbir varlığı envanterde bulamayan sahte varlık servisi
+class EmptyAssetService:
+    # Her varlık kimliği için None döndürür
+    def get_asset(self, asset_id: str) -> None:
+        return None
 
 
 # Zafiyet nesnelerinin oluşturulmasını ve sınıf yapısını test eder
@@ -411,6 +425,447 @@ class TestStatus(unittest.TestCase):
                 with self.subTest(current=current, target=target):
                     v = make_software(status=current)
                     self.assertEqual(v.can_transition_to(target), target in allowed[current])
+
+
+# Alt sınıflara özgü alanları (yazılım, hatalı ayar, hesap) test eder
+class TestSubclassFields(unittest.TestCase):
+
+    # Alt sınıfa özgü boş alanların reddedildiğini kontrol eder
+    def test_empty_subclass_fields_raise(self):
+        with self.assertRaises(ValueError):
+            make_software(software_name=" ")
+        with self.assertRaises(ValueError):
+            make_configuration(misconfiguration="")
+        with self.assertRaises(ValueError):
+            make_weak_password(account_name="  ")
+
+
+    # Alt sınıflara özgü kimlik bilgisi alanlarının salt okunur olduğunu kontrol eder
+    def test_subclass_specific_fields_are_read_only(self):
+        cases = [(make_software(), "software_name"), (make_configuration(), "misconfiguration"), (make_weak_password(), "account_name")]
+        for v, field in cases:
+            with self.subTest(field=field):
+                old_value = getattr(v, field)
+                with self.assertRaises(AttributeError):
+                    setattr(v, field, "changed")
+                self.assertEqual(getattr(v, field), old_value)
+
+
+    # Yazılım sürümünün setter üzerinden güncellenebildiğini kontrol eder
+    def test_software_version_can_be_updated(self):
+        v = make_software()
+        v.software_version = "2.4.58"
+        self.assertEqual(v.software_version, "2.4.58")
+
+
+    # Yazılım sürümüne boş değer atanamadığını kontrol eder
+    def test_software_version_rejects_empty(self):
+        v = make_software()
+        with self.assertRaises(ValueError):
+            v.software_version = "   "
+
+
+    # Yazılım sürümüne metin dışı değer atanamadığını kontrol eder
+    def test_software_version_rejects_non_string(self):
+        v = make_software()
+        for value in (2.4, None):
+            with self.subTest(value=value):
+                with self.assertRaises(TypeError):
+                    v.software_version = value
+        self.assertEqual(v.software_version, "2.4.29")
+
+
+# Alt sınıfların __str__, __repr__ ve soyut metotları kendine göre uyguladığını test eder
+class TestPolymorphism(unittest.TestCase):
+
+    # Metin gösteriminin ortak bilgileri ve alt sınıf bilgisini içerdiğini kontrol eder
+    def test_str_contains_common_and_specific_info(self):
+        cases = [(make_software(), "Apache"), (make_configuration(), "PermitRootLogin yes"), (make_weak_password(), "user01")]
+        for v, specific in cases:
+            with self.subTest(type=type(v).__name__):
+                text = str(v)
+                self.assertIn("V-001", text)
+                self.assertIn("srv-01", text)
+                self.assertIn(specific, text)
+
+
+    # Geliştirici gösteriminin sınıf adını ve temel alanları içerdiğini kontrol eder
+    def test_repr_shows_class_name_and_fields(self):
+        for v in (make_software(), make_configuration(), make_weak_password()):
+            with self.subTest(type=type(v).__name__):
+                text = repr(v)
+                self.assertTrue(text.startswith(type(v).__name__ + "("))
+                self.assertIn("vuln_id='V-001'", text)
+                self.assertIn("status='open'", text)
+
+
+    # Her alt sınıfın düzeltme önerisinde kendi alanını kullandığını kontrol eder
+    def test_fix_advice_uses_subclass_fields(self):
+        self.assertIn("Apache 2.4.29", make_software().fix_advice())
+        self.assertIn("PermitRootLogin yes", make_configuration().fix_advice())
+        self.assertIn("user01", make_weak_password().fix_advice())
+
+
+    # Her alt sınıfın farklı düzeltme önerisi döndürdüğünü kontrol eder
+    def test_fix_advice_differs_by_type(self):
+        advices = {v.fix_advice() for v in (make_software(), make_configuration(), make_weak_password())}
+        self.assertEqual(len(advices), 3)
+
+
+    # Türlere göre önerilen düzeltme sürelerini kontrol eder
+    def test_default_fix_days_by_type(self):
+        self.assertEqual(make_software().default_fix_days(), 30)
+        self.assertEqual(make_configuration().default_fix_days(), 14)
+        self.assertEqual(make_weak_password().default_fix_days(), 7)
+
+
+    # Yetkili hesaplarda sürenin kısaldığını ve büyük harfin fark etmediğini kontrol eder
+    def test_privileged_account_has_shorter_fix_days(self):
+        for name in ("admin", "ROOT", "Administrator"):
+            with self.subTest(name=name):
+                v = make_weak_password(account_name=name)
+                self.assertTrue(v.is_privileged())
+                self.assertEqual(v.default_fix_days(), 1)
+
+
+    # Aynı döngüde farklı türlerin kendi metotlarını çalıştırdığını kontrol eder
+    def test_same_call_on_mixed_list(self):
+        vulnerabilities = [make_software(), make_configuration(), make_weak_password(account_name="root")]
+        self.assertEqual([v.default_fix_days() for v in vulnerabilities], [30, 14, 1])
+
+
+# VulnerabilityRepository katmanının kayıt yönetimini ve sorgularını test eder
+class TestRepository(unittest.TestCase):
+
+    # Her testten önce depoyu boşaltır
+    def setUp(self):
+        VulnerabilityRepository.clear()
+
+
+    # Eklenen kaydın ID ile bulunabildiğini kontrol eder
+    def test_add_and_find(self):
+        v = make_software()
+        VulnerabilityRepository.add(v)
+        self.assertIs(VulnerabilityRepository.find("V-001"), v)
+        self.assertTrue(VulnerabilityRepository.is_exists("V-001"))
+
+
+    # Aynı ID ile ikinci kayıt eklenemediğini kontrol eder
+    def test_duplicate_id_raises(self):
+        VulnerabilityRepository.add(make_software())
+        with self.assertRaises(ValueError):
+            VulnerabilityRepository.add(make_configuration())
+
+
+    # Zafiyet olmayan nesnenin eklenemediğini kontrol eder
+    def test_add_wrong_type_raises(self):
+        for value in ("V-001", None, {"vuln_id": "V-001"}):
+            with self.subTest(value=value):
+                with self.assertRaises(TypeError):
+                    VulnerabilityRepository.add(value)
+
+
+    # Silinen kaydın artık bulunamadığını kontrol eder
+    def test_remove(self):
+        VulnerabilityRepository.add(make_software())
+        VulnerabilityRepository.remove("V-001")
+        self.assertIsNone(VulnerabilityRepository.find("V-001"))
+        self.assertFalse(VulnerabilityRepository.is_exists("V-001"))
+
+
+    # Olmayan kaydın silinmeye çalışılınca hata verdiğini kontrol eder
+    def test_remove_missing_raises(self):
+        with self.assertRaises(ValueError):
+            VulnerabilityRepository.remove("V-404")
+
+
+    # Silinen ID ile yeniden kayıt eklenebildiğini kontrol eder
+    def test_id_can_be_reused_after_remove(self):
+        VulnerabilityRepository.add(make_software())
+        VulnerabilityRepository.remove("V-001")
+        VulnerabilityRepository.add(make_configuration())
+        self.assertIsInstance(VulnerabilityRepository.find("V-001"), ConfigurationVulnerability)
+
+
+    # clear metodunun tüm kayıtları ve varlık indeksini temizlediğini kontrol eder
+    def test_clear(self):
+        VulnerabilityRepository.add(make_software())
+        VulnerabilityRepository.clear()
+        self.assertEqual(VulnerabilityRepository.get_all(), [])
+        self.assertEqual(VulnerabilityRepository.get_all_asset_ids(), [])
+
+
+    # Olmayan ID arandığında None döndüğünü kontrol eder
+    def test_find_missing_returns_none(self):
+        self.assertIsNone(VulnerabilityRepository.find("V-404"))
+
+
+    # Bir varlığın tüm zafiyetlerinin listelendiğini kontrol eder
+    def test_filter_by_asset_returns_all_matches(self):
+        VulnerabilityRepository.add(make_software(vuln_id="V-1", asset_id="srv-01"))
+        VulnerabilityRepository.add(make_configuration(vuln_id="V-2", asset_id="srv-01"))
+        VulnerabilityRepository.add(make_weak_password(vuln_id="V-3", asset_id="ws-02"))
+        self.assertEqual({v.vuln_id for v in VulnerabilityRepository.filter_by_asset("srv-01")}, {"V-1", "V-2"})
+        self.assertEqual(VulnerabilityRepository.filter_by_asset("unknown"), [])
+
+
+    # Silme işleminden sonra varlık filtresinin güncel kaldığını kontrol eder
+    def test_filter_by_asset_after_remove(self):
+        VulnerabilityRepository.add(make_software(vuln_id="V-1"))
+        VulnerabilityRepository.add(make_software(vuln_id="V-2"))
+        VulnerabilityRepository.remove("V-1")
+        self.assertEqual([v.vuln_id for v in VulnerabilityRepository.filter_by_asset("srv-01")], ["V-2"])
+
+
+    # Duruma göre filtrelemenin doğru kayıtları döndürdüğünü kontrol eder
+    def test_filter_by_status(self):
+        VulnerabilityRepository.add(make_software(vuln_id="V-1"))
+        VulnerabilityRepository.add(make_software(vuln_id="V-2", status="fixed"))
+        self.assertEqual([v.vuln_id for v in VulnerabilityRepository.filter_by_status("fixed")], ["V-2"])
+        self.assertEqual(VulnerabilityRepository.filter_by_status("accepted"), [])
+
+
+    # Önem derecesine göre filtrelemenin doğru kayıtları döndürdüğünü kontrol eder
+    def test_filter_by_severity_level(self):
+        VulnerabilityRepository.add(make_software(vuln_id="V-1", severity_score=9.5))
+        VulnerabilityRepository.add(make_software(vuln_id="V-2", severity_score=2))
+        VulnerabilityRepository.add(make_software(vuln_id="V-3", severity_score=9.0))
+        self.assertEqual({v.vuln_id for v in VulnerabilityRepository.filter_by_severity_level("critical")}, {"V-1", "V-3"})
+        self.assertEqual([v.vuln_id for v in VulnerabilityRepository.filter_by_severity_level("low")], ["V-2"])
+
+
+    # Türe göre sayımın alt türleri doğru saydığını kontrol eder
+    def test_count_by_type(self):
+        VulnerabilityRepository.add(make_software(vuln_id="V-1"))
+        VulnerabilityRepository.add(make_software(vuln_id="V-2"))
+        VulnerabilityRepository.add(make_weak_password(vuln_id="V-3"))
+        self.assertEqual(VulnerabilityRepository.count_by_type(SoftwareVulnerability), 2)
+        self.assertEqual(VulnerabilityRepository.count_by_type(ConfigurationVulnerability), 0)
+        self.assertEqual(VulnerabilityRepository.count_by_type(VulnerabilityBase), 3)
+
+
+    # Kayıtlı ID ve varlık listelerinin güncel kaldığını kontrol eder
+    def test_get_ids_and_asset_ids(self):
+        VulnerabilityRepository.add(make_software(vuln_id="V-1", asset_id="srv-01"))
+        VulnerabilityRepository.add(make_software(vuln_id="V-2", asset_id="ws-02"))
+        self.assertEqual(set(VulnerabilityRepository.get_ids()), {"V-1", "V-2"})
+        self.assertEqual(set(VulnerabilityRepository.get_all_asset_ids()), {"srv-01", "ws-02"})
+        VulnerabilityRepository.remove("V-2")
+        self.assertEqual(VulnerabilityRepository.get_all_asset_ids(), ["srv-01"])
+
+
+    # get_all ile alınan listenin depoyu değiştirmediğini kontrol eder
+    def test_get_all_returns_copy(self):
+        VulnerabilityRepository.add(make_software())
+        VulnerabilityRepository.get_all().clear()
+        self.assertEqual(len(VulnerabilityRepository.get_all()), 1)
+
+
+# Servis katmanındaki iş kurallarını test eder
+class TestVulnerabilityService(unittest.TestCase):
+
+    # Her testten önce depoyu boşaltır ve sahte varlık servisini ayarlar
+    def setUp(self):
+        VulnerabilityRepository.clear()
+        VulnerabilityService.set_asset_service(FakeAssetService())
+
+
+    # Her testten sonra varlık servisini sıfırlar
+    def tearDown(self):
+        VulnerabilityService.set_asset_service(None)
+
+
+    # Envanterde olmayan varlığa zafiyet kaydı açılamadığını kontrol eder
+    def test_register_rejects_unknown_asset(self):
+        VulnerabilityService.set_asset_service(EmptyAssetService())
+        with self.assertRaises(ValueError):
+            VulnerabilityService.register_vulnerability(make_software())
+        self.assertFalse(VulnerabilityRepository.is_exists("V-001"))
+
+
+    # Varlık servisi ayarlanmadan kayıt yapılamadığını kontrol eder
+    def test_register_without_asset_service_raises(self):
+        VulnerabilityService.set_asset_service(None)
+        with self.assertRaises(ValueError):
+            VulnerabilityService.register_vulnerability(make_software())
+
+
+    # Servis üzerinden kaydedilen zafiyetin depoya eklendiğini kontrol eder
+    def test_register_vulnerability(self):
+        VulnerabilityService.register_vulnerability(make_software())
+        self.assertTrue(VulnerabilityRepository.is_exists("V-001"))
+
+
+    # Servis üzerinden zafiyet bulma ve silme işlemlerini kontrol eder
+    def test_find_and_remove_vulnerability(self):
+        v = make_software()
+        VulnerabilityRepository.add(v)
+        self.assertIs(VulnerabilityService.find_vulnerability("V-001"), v)
+        VulnerabilityService.remove_vulnerability("V-001")
+        self.assertIsNone(VulnerabilityService.find_vulnerability("V-001"))
+        with self.assertRaises(ValueError):
+            VulnerabilityService.remove_vulnerability("V-001")
+
+
+    # Servis üzerinden başlık ve puan değişikliğini kontrol eder
+    def test_change_title_and_score(self):
+        VulnerabilityRepository.add(make_software(severity_score=3))
+        VulnerabilityService.change_title("V-001", "New title")
+        VulnerabilityService.change_severity_score("V-001", 9.5)
+        self.assertEqual(VulnerabilityService.find_vulnerability("V-001").title, "New title")
+        self.assertEqual(VulnerabilityService.find_vulnerability("V-001").severity_level, "critical")
+
+
+    # Geçersiz başlık ve puan değişikliklerinin reddedildiğini kontrol eder
+    def test_invalid_title_and_score_changes_raise(self):
+        VulnerabilityRepository.add(make_software())
+        with self.assertRaises(ValueError):
+            VulnerabilityService.change_title("V-001", "  ")
+        with self.assertRaises(ValueError):
+            VulnerabilityService.change_severity_score("V-001", 11)
+        self.assertEqual(VulnerabilityService.find_vulnerability("V-001").severity_score, 5.0)
+
+
+    # Servis üzerinden geçerli durum değişikliğini kontrol eder
+    def test_change_status(self):
+        VulnerabilityRepository.add(make_software())
+        VulnerabilityService.change_status("V-001", "in_fix")
+        self.assertEqual(VulnerabilityRepository.find("V-001").status, "in_fix")
+
+
+    # Olmayan kaydın durumunun değiştirilemediğini kontrol eder
+    def test_change_status_missing_id_raises(self):
+        with self.assertRaises(ValueError):
+            VulnerabilityService.change_status("V-404", "in_fix")
+
+
+    # Servisin geçersiz geçişi reddettiğini kontrol eder
+    def test_change_status_invalid_transition_raises(self):
+        VulnerabilityRepository.add(make_software())
+        with self.assertRaises(ValueError):
+            VulnerabilityService.change_status("V-001", "fixed")
+
+
+    # Olmayan ID ile çağrılan servis metotlarının hata verdiğini kontrol eder
+    def test_methods_with_missing_id_raise(self):
+        calls = [
+            lambda: VulnerabilityService.change_title("V-404", "t"),
+            lambda: VulnerabilityService.change_severity_score("V-404", 5),
+            lambda: VulnerabilityService.change_status("V-404", "in_fix"),
+            lambda: VulnerabilityService.remove_vulnerability("V-404"),
+        ]
+        for i, call in enumerate(calls):
+            with self.subTest(call=i):
+                with self.assertRaises(ValueError):
+                    call()
+
+
+    # Servisin puandan derece belirlediğini ve geçersiz puanı reddettiğini kontrol eder
+    def test_determine_severity_level(self):
+        self.assertEqual(VulnerabilityService.determine_severity_level(8.5), "high")
+        with self.assertRaises(ValueError):
+            VulnerabilityService.determine_severity_level(15)
+
+
+    # Servisin sayı olmayan puanı TypeError ile reddettiğini kontrol eder
+    def test_determine_severity_level_rejects_non_numeric(self):
+        for value in ("8.5", None, True):
+            with self.subTest(value=value):
+                with self.assertRaises(TypeError):
+                    VulnerabilityService.determine_severity_level(value)
+
+
+    # Varlığa göre listelemenin puana göre azalan sırada olduğunu kontrol eder
+    def test_list_by_asset_sorted_descending(self):
+        for i, score in enumerate((5, 9.1, 7.5)):
+            VulnerabilityRepository.add(make_software(vuln_id=f"V-{i}", severity_score=score))
+        scores = [v.severity_score for v in VulnerabilityService.list_by_asset("srv-01")]
+        self.assertEqual(scores, [9.1, 7.5, 5.0])
+
+
+    # Artan sıralama seçeneğini kontrol eder
+    def test_list_by_asset_ascending(self):
+        for i, score in enumerate((5, 9.1, 7.5)):
+            VulnerabilityRepository.add(make_software(vuln_id=f"V-{i}", severity_score=score))
+        scores = [v.severity_score for v in VulnerabilityService.list_by_asset("srv-01", descending=False)]
+        self.assertEqual(scores, [5.0, 7.5, 9.1])
+
+
+    # Yalnızca açık zafiyetleri listeleme seçeneğini kontrol eder
+    def test_list_by_asset_only_open(self):
+        VulnerabilityRepository.add(make_software(vuln_id="V-1"))
+        VulnerabilityRepository.add(make_software(vuln_id="V-2", status="in_fix"))
+        VulnerabilityRepository.add(make_software(vuln_id="V-3", status="fixed"))
+        VulnerabilityRepository.add(make_software(vuln_id="V-4", status="accepted"))
+        result = VulnerabilityService.list_by_asset("srv-01", only_open=True)
+        self.assertEqual({v.vuln_id for v in result}, {"V-1", "V-2"})
+
+
+    # Zafiyeti olmayan varlık için boş liste döndüğünü kontrol eder
+    def test_list_by_asset_unknown_asset(self):
+        self.assertEqual(VulnerabilityService.list_by_asset("unknown"), [])
+
+
+    # Süresi geçmiş ve kapanmamış zafiyetlerin listelendiğini kontrol eder
+    def test_list_expired_vulnerabilities(self):
+        today = date.today()
+        VulnerabilityRepository.add(make_software(vuln_id="V-past", due_date=today - timedelta(days=5)))
+        VulnerabilityRepository.add(make_software(vuln_id="V-future", due_date=today + timedelta(days=5)))
+        VulnerabilityRepository.add(make_software(vuln_id="V-today", due_date=today))
+        VulnerabilityRepository.add(make_software(vuln_id="V-fixed", due_date=today - timedelta(days=5), status="fixed"))
+        VulnerabilityRepository.add(make_software(vuln_id="V-accepted", due_date=today - timedelta(days=5), status="accepted"))
+        expired = VulnerabilityService.list_expired_vulnerabilities()
+        self.assertEqual([v.vuln_id for v in expired], ["V-past"])
+
+
+    # Süresi geçmiş listesinin en eski tarihten başladığını kontrol eder
+    def test_list_expired_sorted_oldest_first(self):
+        today = date.today()
+        VulnerabilityRepository.add(make_software(vuln_id="V-recent", due_date=today - timedelta(days=1)))
+        VulnerabilityRepository.add(make_software(vuln_id="V-old", due_date=today - timedelta(days=30)))
+        self.assertEqual([v.vuln_id for v in VulnerabilityService.list_expired_vulnerabilities()], ["V-old", "V-recent"])
+
+
+    # Ortalama puanın yalnızca açık zafiyetlerden hesaplandığını kontrol eder
+    def test_average_severity_score_uses_open_only(self):
+        VulnerabilityRepository.add(make_software(vuln_id="V-1", severity_score=8))
+        VulnerabilityRepository.add(make_software(vuln_id="V-2", severity_score=6, status="in_fix"))
+        VulnerabilityRepository.add(make_software(vuln_id="V-3", severity_score=1, status="fixed"))
+        self.assertEqual(VulnerabilityService.calculate_average_severity_score_of("srv-01"), 7.0)
+        self.assertEqual(VulnerabilityService.calculate_average_severity_score_of("unknown"), 0.0)
+
+
+    # Varlıkların ortalama puana göre büyükten küçüğe sıralandığını kontrol eder
+    def test_prioritize_orders_assets_by_average(self):
+        VulnerabilityRepository.add(make_software(vuln_id="V-1", asset_id="srv-01", severity_score=4))
+        VulnerabilityRepository.add(make_software(vuln_id="V-2", asset_id="fw-01", severity_score=9))
+        VulnerabilityRepository.add(make_software(vuln_id="V-3", asset_id="ws-02", severity_score=6))
+        self.assertEqual(VulnerabilityService.prioritize(), [("fw-01", 9.0), ("ws-02", 6.0), ("srv-01", 4.0)])
+
+
+    # Özet raporun durum, derece ve gecikme sayılarını doğru hesapladığını kontrol eder
+    def test_summary_report_counts(self):
+        today = date.today()
+        VulnerabilityRepository.add(make_software(vuln_id="V-1", severity_score=9.5, due_date=today - timedelta(days=1)))
+        VulnerabilityRepository.add(make_configuration(vuln_id="V-2", severity_score=5))
+        VulnerabilityRepository.add(make_weak_password(vuln_id="V-3", severity_score=2, status="fixed"))
+        report = VulnerabilityService.summary_report()
+        self.assertEqual(report["total"], 3)
+        self.assertEqual(report["by_status"]["open"], 2)
+        self.assertEqual(report["by_status"]["fixed"], 1)
+        self.assertEqual(report["by_level"]["critical"], 1)
+        self.assertEqual(report["by_level"]["medium"], 1)
+        self.assertEqual(report["by_level"]["low"], 1)
+        self.assertEqual(report["expired"], 1)
+        self.assertEqual(len(report["items"]), 3)
+
+
+    # Boş depoda özet raporun sıfırlarla döndüğünü kontrol eder
+    def test_summary_report_empty(self):
+        report = VulnerabilityService.summary_report()
+        self.assertEqual(report["total"], 0)
+        self.assertEqual(sum(report["by_status"].values()), 0)
+        self.assertEqual(report["items"], [])
 
 
 if __name__ == "__main__":

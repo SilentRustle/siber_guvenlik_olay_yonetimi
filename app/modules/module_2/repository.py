@@ -2,7 +2,7 @@ from .base import VulnerabilityBase
 
 
 # Zafiyet kayıtlarını bellekte tutan ve sorgulayan depo sınıfı
-class Repository:
+class VulnerabilityRepository:
     _vulnerabilities: dict[str, VulnerabilityBase] = {}
     _vulnerability_ids_by_asset_id: dict[str, list[str]] = {}
 
