@@ -317,6 +317,120 @@ class TestAssetRepository(AssetFixture):
         result = self.repository.get_all()
         result.clear()
         self.assertEqual(self.repository.count(), 1)
+
+        self.assertTrue(self.server.is_active())
+
+    def test_bulk_invalid_status_atomic(self):
+        self.service.retire_asset('NET-001')
+        with self.assertRaises(ValueError):
+            self.service.isolate_many(['SRV-001', 'NET-001'])
+        self.assertTrue(self.server.is_active())
+        self.assertEqual(self.network.status, 'retired')
+
+    def test_bulk_restore_atomic(self):
+        self.service.isolate_asset('SRV-001')
+        with self.assertRaises(ValueError):
+            self.service.restore_many(['SRV-001', 'WKS-001'])
+        self.assertTrue(self.server.is_isolated())
+        self.assertTrue(self.workstation.is_active())
+
+    def test_bulk_duplicate_atomic(self):
+        with self.assertRaises(ValueError):
+            self.service.isolate_many(['SRV-001', ' SRV-001 '])
+        self.assertTrue(self.server.is_active())
+
+    def test_unit_and_critical_listing(self):
+        self.assertEqual(self.service.list_by_unit('bilgi işlem'), [self.server, self.network])
+        self.assertEqual(self.service.list_critical_assets(), [self.server, self.network])
+
+    def test_risk_levels(self):
+        for score, level in ((0, 'low'), (24, 'low'), (25, 'medium'), (49, 'medium'),
+                             (50, 'high'), (74, 'high'), (75, 'very_high'), (100, 'very_high')):
+            with self.subTest(score=score):
+                self.assertEqual(self.service.get_risk_level(score), level)
+
+    def test_invalid_risk_scores(self):
+        for score in (-1, 101):
+            with self.subTest(score=score):
+                with self.assertRaises(ValueError):
+                    self.service.get_risk_level(score)
+        with self.assertRaises(TypeError):
+            self.service.get_risk_level(True)
+
+    def test_risk_ranking_and_threshold(self):
+        self.assertEqual(self.service.rank_assets_by_risk(), [self.server, self.network, self.workstation])
+        self.assertEqual(self.service.list_high_risk_assets(88), [self.server, self.network])
+        self.assertEqual(self.service.calculate_asset_risk('NET-001'), 88)
+
+    def test_risk_ranking_tie(self):
+        self.network.firmware_updated = True
+        self.network.unused_enabled_ports = 0
+        self.assertEqual(self.service.rank_assets_by_risk(), [self.server, self.network, self.workstation])
+
+    def test_retired_risk_exclusion(self):
+        self.service.retire_asset('SRV-001')
+        self.assertEqual(self.service.rank_assets_by_risk(), [self.network, self.workstation])
+        self.assertEqual(self.service.rank_assets_by_risk(True), [self.server, self.network, self.workstation])
+        self.assertEqual(self.service.calculate_average_risk(), 64.0)
+        self.assertEqual(self.service.calculate_average_risk(True), 76.0)
+
+    def test_inventory_summary(self):
+        self.service.retire_asset('SRV-001')
+        summary = self.service.get_inventory_summary()
+        self.assertEqual(summary['total_assets'], 3)
+        self.assertEqual(summary['risk_asset_count'], 2)
+        self.assertEqual(summary['average_risk'], 64.0)
+        self.assertEqual(summary['high_risk_count'], 1)
+        self.assertEqual(summary['criticality_counts'], {'low': 0, 'medium': 1, 'high': 2})
+
+    def test_status_and_type_statistics(self):
+        self.service.isolate_asset('NET-001')
+        self.assertEqual(self.service.get_status_statistics(), {'active': 2, 'isolated': 1, 'retired': 0})
+        self.assertEqual(self.service.get_type_statistics(), {'server': 1, 'workstation': 1, 'network_device': 1})
+
+    def test_unit_summary(self):
+        summary = self.service.get_unit_summary('BİLGİ İŞLEM')
+        self.assertEqual(summary['total_assets'], 2)
+        self.assertEqual(summary['average_risk'], 94.0)
+        self.assertEqual(summary['high_risk_count'], 2)
+        self.assertEqual(self.service.get_unit_summary('missing')['total_assets'], 0)
+
+    def test_risk_report(self):
+        report = self.service.get_risk_report(owner_unit='bilgi işlem')
+        self.assertEqual([row['asset_id'] for row in report], ['SRV-001', 'NET-001'])
+        self.assertEqual(report[0]['risk_score'], 100)
+        self.assertEqual(report[0]['risk_level'], 'very_high')
+        self.assertEqual(report[0]['risk_factors'], self.server.get_risk_factors())
+        report[0]['name'] = 'Changed'
+        self.assertEqual(self.server.name, 'Web Sunucusu')
+
+    def test_empty_risk_report(self):
+        service = AssetService(AssetRepository())
+        self.assertIsNone(service.calculate_average_risk())
+        self.assertEqual(service.get_risk_report(), [])
+        self.assertEqual(service.get_inventory_summary()['risk_asset_count'], 0)
+
+
+# Ortak arayüz üzerinden farklı alt sınıfların davranışlarını test eder.
+class TestPolymorphism(AssetFixture):
+    def test_risk_dispatch(self):
+        assets = [self.server, self.workstation, self.network]
+        self.assertTrue(all(isinstance(asset, AssetBase) for asset in assets))
+        self.assertEqual([asset.calculate_risk_score() for asset in assets], [100, 40, 88])
+
+    def test_details_dispatch(self):
+        assets = [self.server, self.workstation, self.network]
+        details = [asset.get_details() for asset in assets]
+        self.assertEqual([row['asset_type'] for row in details], ['server', 'workstation', 'network_device'])
+        self.assertIn('operating_system', details[0])
+        self.assertIn('username', details[1])
+        self.assertIn('port_count', details[2])
+
+    def test_string_dispatch(self):
+        self.assertIn('[Sunucu]', str(self.server))
+        self.assertIn('[İş İstasyonu]', str(self.workstation))
+        self.assertIn('[Ağ Cihazı]', str(self.network))
+        
 if __name__ == '__main__':
     unittest.main()
 
