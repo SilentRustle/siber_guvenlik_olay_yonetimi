@@ -318,6 +318,103 @@ class TestAssetRepository(AssetFixture):
         result.clear()
         self.assertEqual(self.repository.count(), 1)
 
+# Servisin iş kurallarını ve raporlama sonuçlarını test eder.
+class TestAssetService(AssetFixture):
+    def setUp(self):
+        super().setUp()
+        self.repository.add_many([self.server, self.workstation, self.network])
+
+    def test_service_requires_repository(self):
+        with self.assertRaises(TypeError):
+            AssetService({})
+
+    def test_add_asset(self):
+        self.repository.delete('SRV-001')
+        self.assertIs(self.service.add_asset(self.server), self.server)
+        self.assertIs(self.service.get_asset('SRV-001'), self.server)
+
+    def test_missing_asset(self):
+        for method in (self.service.get_asset, self.service.update_asset,
+                       self.service.isolate_asset, self.service.restore_asset,
+                       self.service.retire_asset, self.service.delete_asset,
+                       self.service.calculate_asset_risk):
+            with self.subTest(method=method.__name__):
+                self.assertIsNone(method('missing'))
+
+    def test_update_success(self):
+        updated = self.service.update_asset('SRV-001', name='New server', is_updated=True)
+        self.assertIs(updated, self.server)
+        self.assertEqual(self.server.name, 'New server')
+        self.assertEqual(self.server.calculate_risk_score(), 75)
+
+    def test_update_invalid_ip_atomic(self):
+        before = self.server.get_details()
+        with self.assertRaises(ValueError):
+            self.service.update_asset('SRV-001', name='Changed', ip_address='300.1.1.1')
+        self.assertEqual(self.server.get_details(), before)
+
+    def test_update_invalid_boolean_atomic(self):
+        before = self.workstation.get_details()
+        with self.assertRaises(TypeError):
+            self.service.update_asset('WKS-001', username='changed', disk_encrypted=1)
+        self.assertEqual(self.workstation.get_details(), before)
+
+    def test_update_read_only_fields(self):
+        with self.assertRaises(TypeError):
+            self.service.update_asset('SRV-001', **{'asset_id': 'NEW'})
+        for changes in ({'asset_type': 'server'}, {'unknown': 1}):
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):
+                    self.service.update_asset('SRV-001', **changes)
+        self.assertEqual(self.server.asset_id, 'SRV-001')
+
+    def test_update_ports_reduce_and_expand(self):
+        self.service.update_asset('NET-001', port_count=8, unused_enabled_ports=4)
+        self.assertEqual((self.network.port_count, self.network.unused_enabled_ports), (8, 4))
+        self.service.update_asset('NET-001', unused_enabled_ports=30, port_count=48)
+        self.assertEqual((self.network.port_count, self.network.unused_enabled_ports), (48, 30))
+
+    def test_update_ports_atomic(self):
+        before = self.network.get_details()
+        with self.assertRaises(ValueError):
+            self.service.update_asset('NET-001', name='Changed', port_count=8, unused_enabled_ports=9)
+        self.assertEqual(self.network.get_details(), before)
+
+    def test_isolate_restore(self):
+        self.assertIs(self.service.isolate_asset('SRV-001'), self.server)
+        self.assertTrue(self.server.is_isolated())
+        self.assertIs(self.service.restore_asset('SRV-001'), self.server)
+        self.assertTrue(self.server.is_active())
+
+    def test_invalid_transitions(self):
+        with self.assertRaises(ValueError):
+            self.service.restore_asset('SRV-001')
+        self.service.isolate_asset('SRV-001')
+        with self.assertRaises(ValueError):
+            self.service.isolate_asset('SRV-001')
+        self.assertTrue(self.server.is_isolated())
+
+    def test_retire_and_delete(self):
+        with self.assertRaises(ValueError):
+            self.service.delete_asset('SRV-001')
+        self.service.retire_asset('SRV-001')
+        with self.assertRaises(ValueError):
+            self.service.isolate_asset('SRV-001')
+        with self.assertRaises(ValueError):
+            self.service.retire_asset('SRV-001')
+        self.assertIs(self.service.delete_asset('SRV-001'), self.server)
+        self.assertIsNone(self.service.get_asset('SRV-001'))
+
+    def test_bulk_transitions_success(self):
+        ids = ['SRV-001', 'WKS-001']
+        self.assertEqual(self.service.isolate_many(ids), [self.server, self.workstation])
+        self.assertTrue(self.server.is_isolated() and self.workstation.is_isolated())
+        self.assertEqual(self.service.restore_many(ids), [self.server, self.workstation])
+        self.assertTrue(self.server.is_active() and self.workstation.is_active())
+
+    def test_bulk_missing_atomic(self):
+        self.assertIsNone(self.service.isolate_many(['SRV-001', 'missing']))
+
         self.assertTrue(self.server.is_active())
 
     def test_bulk_invalid_status_atomic(self):
