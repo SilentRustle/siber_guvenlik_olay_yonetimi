@@ -16,7 +16,7 @@ Bir kurumun bilişim varlıklarını, bu varlıklardaki güvenlik zafiyetlerini,
 
 ## Bağımlılıklar
 
-- **Python 3.15.2** (proje bu sürümle geliştirilmiş ve test edilmiştir).
+- **Python 3.15.2** (proje bu sürümle geliştirilmiş ve test edilmiştir). En az Python 3.14 gerekir.
 - **Ek kütüphane kullanılmamıştır.** Yalnızca Python ile birlikte gelen standart kütüphane (`abc`, `datetime`, `unittest` vb.) kullanılır.
 
 ## Çalıştırma
@@ -58,18 +58,11 @@ Bir kurumun bilişim varlıklarını, bu varlıklardaki güvenlik zafiyetlerini,
 
 ## Entegrasyon Senaryosu
 
-`main.py` aşağıdaki adımları sırayla çalıştırır:
-
-1. Varlık envantere eklenir (module_1).
-2. Bu varlık için zafiyet kaydı açılır; envanterde olmayan bir varlığa kayıt açılamaz (module_2 → module_1).
-3. Olay önceliği, varlığın kritikliği dikkate alınarak hesaplanır (module_3 → module_1).
-4. Müdahale görevi tamamlanınca olay kapatılabilir; gerekirse varlık izole edilir (module_4 → module_3, module_1).
-
-Modüller birbirlerini doğrudan import etmez. Bir modülün ihtiyaç duyduğu diğer modülün servisi `main.py` içinde oluşturulup ona dışarıdan verilir. Bu sayede her modülün demosu ve testleri diğer modüllerden bağımsız çalışır.
+`main.py`, zayıf bir `admin` şifresi üzerinden sunucuya yetkisiz erişim senaryosunu çalıştırır: varlıklar envantere eklenir (module_1), varlık için zafiyet kaydı açılır ve envanterde olmayan varlığa kayıt reddedilir (module_2), olayın önceliği varlığın kritikliğine göre hesaplanır (module_3), müdahale görevleri yürütülünce varlık izole edilir, zafiyet düzeltilir, olay kapatılır ve varlık yeniden aktif edilir (module_4). Modüller birbirini import etmez; aradaki bağlantıyı `main.py` kurar.
 
 ## Kim Neyi Yazdı
 
 - **Sümeyye Ebrar Baş** – module_1: `base.py` (AssetBase), `implementations.py` içindeki ServerAsset, WorkstationAsset, NetworkDeviceAsset ve AssetService sınıfları, `repository.py` (AssetRepository), `demo.py`; `tests/test_module_1.py`
 - **Mehmet Yıldırım** – module_2: `base.py` (VulnerabilityBase), `implementations.py` içindeki SoftwareVulnerability, ConfigurationVulnerability, WeakPasswordVulnerability ve VulnerabilityService sınıfları, `repository.py` (VulnerabilityRepository), `demo.py`, `__init__.py`; `tests/test_module_2.py`; `main.py`; proje iskeleti (klasör yapısı, `README.md`)
-- **Sena Kozan** – module_3: `base.py` (IncidentBase), `implementations.py` içindeki `<alt sınıf adları>`, `repository.py` (IncidentRepository), `demo.py`; `tests/test_module_3.py`
+- **Sena Kozan** – module_3: `base.py` (IncidentBase), `implementations.py` içindeki MalwareIncident, PhishingIncident, UnauthorizedAccessIncident ve IncidentManagementService sınıfları, `repository.py` (IncidentRepository), `demo.py`; `tests/test_module_3.py`
 - **Büşra Özdoğru** – module_4: `base.py` (ResponseActionBase), `implementations.py` içindeki ContainmentAction, EradicationAction, RecoveryAction ve ResponseService sınıfları, `repository.py` (ResponseRepository), `demo.py`; `tests/test_module_4.py`
