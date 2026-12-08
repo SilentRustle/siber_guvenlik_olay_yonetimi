@@ -7,7 +7,7 @@ from .base import (
     InvalidIncidentDataError,
     InvalidStateTransitionError,
 )
-from .implementation import (
+from .implementations import (
     IncidentManagementService,
     MalwareIncident,
     PhishingIncident,
