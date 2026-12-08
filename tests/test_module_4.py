@@ -11,7 +11,9 @@ from app.modules.module_4 import (
 from app.modules.module_4.demo import run_module_4_demo
 
 
+# ResponseActionBase sınıfının soyut yapısını ve temel doğrulama/durum davranışlarını test eder.
 class TestResponseActionBase(unittest.TestCase):
+    # ResponseActionBase sınıfının doğrudan örneklenemeyeceğini doğrular.
     def test_base_is_abstract(self) -> None:
         with self.assertRaises(TypeError):
             ResponseActionBase(
@@ -21,7 +23,7 @@ class TestResponseActionBase(unittest.TestCase):
                 due_date="2026-12-20",
             )
 
-
+    # Tarih formatı ve tanımlayıcı doğrulama kurallarını test eder.
     def test_base_date_and_identifier_validations(self) -> None:
         self.assertIs(ResponseActionBase.validate_date_format("2026-12-03"), True)
         self.assertIs(ResponseActionBase.validate_date_format("2024-02-29"), True)
@@ -38,7 +40,7 @@ class TestResponseActionBase(unittest.TestCase):
         self.assertIs(ResponseActionBase.validate_identifier("", "ACT"), False)
         self.assertIs(ResponseActionBase.validate_identifier("ACT-101", ""), False)
 
-
+    # Desteklenen durum yardımcılarını ve savunmacı kopya davranışını test eder.
     def test_base_status_helpers_and_defensive_copies(self) -> None:
         supported = ResponseActionBase.get_supported_statuses()
         self.assertEqual(supported, ["assigned", "in_progress", "completed", "failed"])
@@ -60,7 +62,7 @@ class TestResponseActionBase(unittest.TestCase):
         with self.assertRaises(ValueError):
             ResponseActionBase.get_allowed_next_statuses("invalid_status")
 
-
+    # Temel alanların geçersiz değerlerinde ValueError fırlatıldığını doğrular.
     def test_base_field_validation_errors(self) -> None:
         base_kwargs = {
             "action_id": "ACT-700",
@@ -88,7 +90,7 @@ class TestResponseActionBase(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ContainmentAction(**dict(base_kwargs, status=bad_status))
 
-
+    # Durum geçişlerini, not ekleme davranışını ve son tarih hesaplamalarını test eder.
     def test_status_transitions_notes_and_deadlines(self) -> None:
         act = ContainmentAction(
             action_id="ACT-601",
@@ -127,7 +129,9 @@ class TestResponseActionBase(unittest.TestCase):
                 act.add_note(bad_note)
 
 
+# ContainmentAction sınıfının yaşam döngüsünü, modlarını ve doğrulama kurallarını test eder.
 class TestContainmentAction(unittest.TestCase):
+    # Sınırlandırma aksiyonunun yürütülmesini, efor hesabını ve izolasyon modlarını test eder.
     def test_containment_action_lifecycle_and_modes(self) -> None:
         action = ContainmentAction(
             action_id="  ACT-101  ",
@@ -176,7 +180,7 @@ class TestContainmentAction(unittest.TestCase):
             self.assertGreater(item.calculate_effort_score(), 0)
             self.assertIn("Otomatik kural ile", item.generate_playbook_step())
 
-
+    # Sınırlandırma aksiyonundaki geçersiz atamaların ValueError ürettiğini doğrular.
     def test_containment_invalid_assignments(self) -> None:
         action = ContainmentAction(
             action_id="ACT-110",
@@ -196,7 +200,9 @@ class TestContainmentAction(unittest.TestCase):
                 action.requires_approval = bad_flag
 
 
+# EradicationAction sınıfının yaşam döngüsünü, temizleme yöntemlerini ve doğrulamalarını test eder.
 class TestEradicationAction(unittest.TestCase):
+    # Yok etme aksiyonunun bileşen temizliğini, efor hesabını ve yürütülmesini test eder.
     def test_eradication_action_lifecycle_and_methods(self) -> None:
         action = EradicationAction(
             action_id="ACT-201",
@@ -242,7 +248,7 @@ class TestEradicationAction(unittest.TestCase):
             self.assertEqual(item.cleanup_method, method)
             self.assertIn("kayıtları arşivle", item.generate_playbook_step())
 
-
+    # Yok etme aksiyonundaki geçersiz atamaların ValueError ürettiğini doğrular.
     def test_eradication_invalid_assignments(self) -> None:
         action = EradicationAction(
             action_id="ACT-210",
@@ -263,7 +269,9 @@ class TestEradicationAction(unittest.TestCase):
                 action.verification_scan = bad_scan
 
 
+# RecoveryAction sınıfının yaşam döngüsünü, doğrulama seviyelerini ve hatalı atamalarını test eder.
 class TestRecoveryAction(unittest.TestCase):
+    # Kurtarma aksiyonunun geri yükleme yürütmesini, efor hesabını ve seviyelerini test eder.
     def test_recovery_action_lifecycle_and_levels(self) -> None:
         action = RecoveryAction(
             action_id="ACT-301",
@@ -305,7 +313,7 @@ class TestRecoveryAction(unittest.TestCase):
             self.assertEqual(item.validation_level, level)
             self.assertGreater(item.calculate_effort_score(), 0)
 
-
+    # Kurtarma aksiyonundaki geçersiz atamaların ValueError ürettiğini doğrular.
     def test_recovery_invalid_assignments(self) -> None:
         action = RecoveryAction(
             action_id="ACT-310",
@@ -326,7 +334,9 @@ class TestRecoveryAction(unittest.TestCase):
                 action.validation_level = bad_lvl
 
 
+# ResponseRepository sınıfının CRUD, filtreleme, anlık görüntü ve metrik işlemlerini test eder.
 class TestResponseRepository(unittest.TestCase):
+    # Depo ekleme, güncelleme, silme, filtreleme, kopya izolasyonu ve metrikleri test eder.
     def test_repository_crud_filtering_snapshots_and_metrics(self) -> None:
         repo = ResponseRepository()
         a1 = ContainmentAction(
@@ -396,7 +406,9 @@ class TestResponseRepository(unittest.TestCase):
             ResponseRepository(initial_records={"": a2})
 
 
+# ResponseService iş akışlarını, kapasite sınırlarını, iş yükünü ve raporlamayı test eder.
 class TestResponseService(unittest.TestCase):
+    # Servis üzerinden aksiyon oluşturma, yürütme, iş yükü, kapanış ve hata durumlarını test eder.
     def test_service_workflows_capacity_workload_and_reporting(self) -> None:
         repo = ResponseRepository()
         service = ResponseService(
@@ -503,7 +515,7 @@ class TestResponseService(unittest.TestCase):
         with self.assertRaises(ValueError):
             service.generate_incident_response_report("INC-EMPTY")
 
-
+    # Geciken görev sıralamasını ve başarısız görevlerin olay kapanışına etkisini test eder.
     def test_service_overdue_sorting_and_failed_tasks(self) -> None:
         service = ResponseService(max_active_tasks_per_assignee=5)
         service.create_containment_action(
@@ -539,7 +551,9 @@ class TestResponseService(unittest.TestCase):
         self.assertIs(report["can_close_incident"], False)
 
 
+# Aksiyon türlerinin kombinasyon matrislerini farklı parametrelerle test eder.
 class TestActionMatrix(unittest.TestCase):
+    # Tüm izolasyon modu, onay durumu ve öncelik kombinasyonlarını test eder.
     def test_matrix_containment_modes_approvals_and_priorities(self) -> None:
         modes = list(ContainmentAction.VALID_ISOLATION_MODES)
         approvals = [True, False]
@@ -570,7 +584,7 @@ class TestActionMatrix(unittest.TestCase):
                     self.assertIs(res["isolated"], True)
                     self.assertEqual(res["status"], "completed")
 
-
+    # Tüm temizleme yöntemi, tarama bayrağı ve öncelik kombinasyonlarını test eder.
     def test_matrix_eradication_methods_scans_and_priorities(self) -> None:
         methods = list(EradicationAction.VALID_CLEANUP_METHODS)
         scans = [True, False]
@@ -602,7 +616,7 @@ class TestActionMatrix(unittest.TestCase):
                     self.assertIs(res["threat_eliminated"], True)
                     self.assertEqual(res["status"], "completed")
 
-
+    # Tüm doğrulama seviyesi ve öncelik kombinasyonlarını test eder.
     def test_matrix_recovery_levels_and_priorities(self) -> None:
         levels = list(RecoveryAction.VALID_VALIDATION_LEVELS)
         priorities = [1, 2, 3, 4, 5]
@@ -631,7 +645,9 @@ class TestActionMatrix(unittest.TestCase):
                 self.assertEqual(res["status"], "completed")
 
 
+# Modül 4 demo betiğinin çalışmasını test eder.
 class TestModule4Demo(unittest.TestCase):
+    # run_module_4_demo fonksiyonunun hatasız çalıştığını doğrular.
     def test_demo_script_runs_without_error(self) -> None:
         try:
             result = run_module_4_demo()

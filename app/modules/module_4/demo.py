@@ -7,6 +7,7 @@ from app.modules.module_4.implementations import (
 from app.modules.module_4.repository import ResponseRepository
 
 
+# Modül 4 senaryolarını örnek verilerle çalıştırıp çıktıları ekrana yazdırır.
 def run_module_4_demo() -> None:
     repository = ResponseRepository()
     service = ResponseService(repository=repository, max_active_tasks_per_assignee=4)
