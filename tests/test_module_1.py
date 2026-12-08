@@ -105,6 +105,24 @@ class TestAssetBase(AssetFixture):
 
 # Sunucuya özgü özellikleri ve risk formülünü test eder.
 class TestServerAsset(AssetFixture):
+    # Sunucu nesnesinin doğru başlangıç özellikleriyle oluşturulmasını test eder.
+    def test_server_creation(self):
+        server = ServerAsset(
+            'SRV-003', 'Test Sunucusu', '192.168.1.50',
+            'Bilgi İşlem', 'high', 'Linux', True, True, False
+        )
+        self.assertIsInstance(server, AssetBase)
+        self.assertEqual(server.asset_id, 'SRV-003')
+        self.assertEqual(server.name, 'Test Sunucusu')
+        self.assertEqual(server.ip_address, '192.168.1.50')
+        self.assertEqual(server.owner_unit, 'Bilgi İşlem')
+        self.assertEqual(server.criticality, 'high')
+        self.assertEqual(server.status, 'active')
+        self.assertEqual(server.operating_system, 'Linux')
+        self.assertTrue(server.backup_enabled)
+        self.assertTrue(server.is_updated)
+        self.assertFalse(server.internet_exposed)
+
     # Sunucunun risk bileşenlerini ve toplam risk puanını test eder.
     def test_risk_factors(self):
         self.assertEqual(self.server.get_risk_factors(), {
@@ -161,6 +179,24 @@ class TestServerAsset(AssetFixture):
 
 # İş istasyonunun güvenlik kontrollerini test eder.
 class TestWorkstationAsset(AssetFixture):
+    # İş istasyonunun doğru başlangıç özellikleriyle oluşturulmasını test eder.
+    def test_workstation_creation(self):
+        workstation = WorkstationAsset(
+            'WKS-003', 'Test Bilgisayarı', '192.168.1.51',
+            'Muhasebe', 'medium', 'test_user', True, True, False
+        )
+        self.assertIsInstance(workstation, AssetBase)
+        self.assertEqual(workstation.asset_id, 'WKS-003')
+        self.assertEqual(workstation.name, 'Test Bilgisayarı')
+        self.assertEqual(workstation.ip_address, '192.168.1.51')
+        self.assertEqual(workstation.owner_unit, 'Muhasebe')
+        self.assertEqual(workstation.criticality, 'medium')
+        self.assertEqual(workstation.status, 'active')
+        self.assertEqual(workstation.username, 'test_user')
+        self.assertTrue(workstation.antivirus_enabled)
+        self.assertTrue(workstation.disk_encrypted)
+        self.assertFalse(workstation.has_admin_privileges)
+
     # İş istasyonunun başlangıç risk puanını ve disk şifreleme riskini test eder.
     def test_initial_risk(self):
         self.assertEqual(self.workstation.calculate_risk_score(), 40)
@@ -205,6 +241,24 @@ class TestWorkstationAsset(AssetFixture):
 
 # Ağ cihazının port ilişkisini ve risk hesaplamasını test eder.
 class TestNetworkDeviceAsset(AssetFixture):
+    # Ağ cihazının doğru başlangıç özellikleriyle oluşturulmasını test eder.
+    def test_network_device_creation(self):
+        network = NetworkDeviceAsset(
+            'NET-003', 'Test Switch', '192.168.1.52',
+            'Bilgi İşlem', 'low', 'switch', 24, 6, True
+        )
+        self.assertIsInstance(network, AssetBase)
+        self.assertEqual(network.asset_id, 'NET-003')
+        self.assertEqual(network.name, 'Test Switch')
+        self.assertEqual(network.ip_address, '192.168.1.52')
+        self.assertEqual(network.owner_unit, 'Bilgi İşlem')
+        self.assertEqual(network.criticality, 'low')
+        self.assertEqual(network.status, 'active')
+        self.assertEqual(network.device_type, 'switch')
+        self.assertEqual(network.port_count, 24)
+        self.assertEqual(network.unused_enabled_ports, 6)
+        self.assertTrue(network.firmware_updated)
+
     # Kullanılmayan etkin port oranını ve risk puanını test eder.
     def test_port_ratio_and_risk(self):
         self.assertEqual(self.network.get_unused_port_ratio(), 0.5)
