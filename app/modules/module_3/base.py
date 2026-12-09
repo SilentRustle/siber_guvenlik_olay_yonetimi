@@ -1,183 +1,227 @@
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
-from typing import Any
 
 
+# Güvenlik olay modülü için temel özel istisna sınıfıdır.
+class IncidentError(Exception):
+    pass
+
+
+# Geçersiz tip veya hatalı alan verisi girildiğinde fırlatılır.
+class InvalidIncidentDataError(IncidentError, TypeError, ValueError):
+    pass
+
+
+# Kurallara aykırı durum geçişi istendiğinde fırlatılır.
+class InvalidStateTransitionError(IncidentError, ValueError):
+    pass
+
+
+# İstenen kimliğe sahip olay bulunamadığında fırlatılır.
+class IncidentNotFoundError(IncidentError, LookupError):
+    pass
+
+
+# Tüm güvenlik olayı alt sınıflarının miras aldığı soyut temel sınıftır.
 class IncidentBase(ABC):
     VALID_STATUSES: tuple[str, ...] = ("new", "investigating", "contained", "closed")
     ALLOWED_TRANSITIONS: dict[str, tuple[str, ...]] = {
-        "new": ("new", "investigating", "contained", "closed"),
-        "investigating": ("investigating", "contained", "closed"),
-        "contained": ("contained", "closed"),
-        "closed": ("closed",),
+        "new": ("investigating", "contained"),
+        "investigating": ("contained", "closed"),
+        "contained": ("investigating", "closed"),
+        "closed": (),
     }
-    PRIORITY_WEIGHTS: dict[str, float] = {
-        "low": 1.0,"medium": 2.0,"high": 3.0,"critical": 4.0,
+    PRIORITY_WEIGHTS: dict[str, int] = {
+        "low": 1,
+        "medium": 2,
+        "high": 3,
+        "critical": 4,
     }
-    CRITICALITY_MULTIPLIERS: dict[str, float] = {
-        "low": 0.8,"medium": 1.0,"high": 1.3,"critical": 1.6,
+    CRITICALITY_MULTIPLIERS: dict[str, int] = {
+        "low": 1,
+        "medium": 2,
+        "high": 3,
+        "critical": 4,
     }
 
+    # Temel olay özniteliklerini doğrular ve başlatır.
     def __init__(
-        self,incident_id: str, asset_id: str, description: str,
+        self,
+        incident_id: str,
+        asset_id: str,
+        description: str,
         priority: str = "medium",
-        opened_at: datetime | str | None = None,
-        closed_at: datetime | str | None = None,
         status: str = "new",
+        opened_at: datetime | None = None,
     ) -> None:
-        self._incident_id = self._asset_id = self._description = ""
-        self._priority, self._status, self._closed_at = "medium", "new", None
-        self._opened_at = datetime.now(timezone.utc)
+        self.incident_id = incident_id
+        self.asset_id = asset_id
+        self.description = description
+        self._priority = self._validate_priority(priority)
+        self._status = self._validate_initial_status(status)
+        self._opened_at = self._normalize_datetime(opened_at) if opened_at is not None else datetime.now(timezone.utc)
+        self._closed_at: datetime | None = self._opened_at if self._status == "closed" else None
 
-        self.incident_id, self.asset_id, self.description = incident_id, asset_id, description
-        self.priority, self.opened_at = priority, opened_at
-        if closed_at is not None:
-            self.closed_at = closed_at
-        self.status = status
-
+    # Metin alanlarının boş olmamasını ve doğru tipte olmasını kontrol eder.
     @staticmethod
-    def _validate_non_empty_str(value: Any, field_name: str) -> str:
+    def _validate_non_empty_str(value: str, field_name: str) -> str:
         if not isinstance(value, str):
-            raise TypeError(f"{field_name} metin (str) tipinde olmalidir.")
+            raise InvalidIncidentDataError(f"{field_name} metin (str) tipinde olmalidir.")
         cleaned = value.strip()
         if not cleaned:
-            raise ValueError(f"{field_name} bos olamaz.")
+            raise InvalidIncidentDataError(f"{field_name} bos veya yalnizca bosluk olamaz.")
         return cleaned
 
+    # Öncelik değerinin geçerli seviyelerden ["low", "medium", "high", "critical"] biri olduğunu doğrular.
+    @classmethod
+    def _validate_priority(cls, priority: str) -> str:
+        if not isinstance(priority, str):
+            raise InvalidIncidentDataError("priority metin (str) tipinde olmalidir.")
+        cleaned = priority.strip().lower()
+        if cleaned not in cls.PRIORITY_WEIGHTS:
+            raise InvalidIncidentDataError(f"Gecersiz oncelik seviyesi: {priority}")
+        return cleaned
+
+    # Başlangıç durum değerinin izin verilen durumlardan biri ["new","investigating","contained","closed" ] olduğunu doğrular.
+    @classmethod
+    def _validate_initial_status(cls, status: str) -> str:
+        if not isinstance(status, str):
+            raise InvalidIncidentDataError("status metin (str) tipinde olmalidir.")
+        cleaned = status.strip().lower()
+        if cleaned not in cls.VALID_STATUSES:
+            raise InvalidIncidentDataError(f"Gecersiz olay durumu: {status}")
+        return cleaned
+
+    # Tarih-saat bilgisini UTC saat dilimiyle standartlaştırır.
     @staticmethod
-    def parse_timestamp(value: datetime | str | None) -> datetime:
-        if value is None:
-            return datetime.now(timezone.utc)
-        if isinstance(value, datetime):
-            dt = value
-        elif isinstance(value, str):
-            text = value.strip()
-            if not text:
-                raise ValueError("Tarih metni bos olamaz.")
-            if text.endswith("Z"):
-                text = text[:-1] + "+00:00"
-            try:
-                dt = datetime.fromisoformat(text)
-            except ValueError as exc:
-                raise ValueError(f"Gecersiz tarih formati: {value}") from exc
-        else:
-            raise TypeError("Zaman damgasi datetime, str veya None olmalidir.")
+    def _normalize_datetime(dt_value: datetime) -> datetime:
+        if not isinstance(dt_value, datetime):
+            raise InvalidIncidentDataError("Tarih bilgisi datetime nesnesi olmalidir.")
+        if dt_value.tzinfo is None:
+            return dt_value.replace(tzinfo=timezone.utc)
+        return dt_value.astimezone(timezone.utc)
 
-        if dt.tzinfo is None:
-            return dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
-
+    # Olay kimliğini döndürür.
     @property
     def incident_id(self) -> str:
         return self._incident_id
 
+    # Dışarıdan gelen olay kimliği değerini boş olmama kuralına göre doğrulayarak atar.
     @incident_id.setter
     def incident_id(self, value: str) -> None:
         self._incident_id = self._validate_non_empty_str(value, "incident_id")
 
+    # Güvenlik olayından etkilenen sistem veya varlığın kimlik bilgisini döndürür
     @property
     def asset_id(self) -> str:
         return self._asset_id
 
+    # Etkilenen varlık kimliğini metin ve boş olmama kurallarından geçirerek nesneye atar.
     @asset_id.setter
     def asset_id(self, value: str) -> None:
         self._asset_id = self._validate_non_empty_str(value, "asset_id")
 
+    # Olay açıklamasını döndürür.
     @property
     def description(self) -> str:
         return self._description
 
+    # Olay açıklamasını doğrulayarak atar.
     @description.setter
     def description(self, value: str) -> None:
         self._description = self._validate_non_empty_str(value, "description")
 
+    # Olay öncelik seviyesini döndürür.
     @property
     def priority(self) -> str:
         return self._priority
 
+    # Olay öncelik seviyesini doğrulayarak günceller.
     @priority.setter
     def priority(self, value: str) -> None:
-        if not isinstance(value, str):
-            raise TypeError("priority metin (str) tipinde olmalidir.")
-        cleaned = value.strip().lower()
-        if cleaned not in self.PRIORITY_WEIGHTS:
-            raise ValueError(f"Gecersiz oncelik seviyesi: {value}")
-        self._priority = cleaned
+        self._priority = self._validate_priority(value)
 
+    # Mevcut olay durumunu döndürür.
     @property
     def status(self) -> str:
         return self._status
 
+    # Durum geçiş kurallarına göre olay durumunu günceller.
     @status.setter
-    def status(self, value: str) -> None:
-        if not isinstance(value, str):
-            raise TypeError("status metin (str) tipinde olmalidir.")
-        cleaned = value.strip().lower()
-        if cleaned not in self.VALID_STATUSES:
-            raise ValueError(f"Gecersiz olay durumu: {value}")
+    def status(self, new_status: str) -> None:
+        self.change_status(new_status)
 
-        allowed = self.ALLOWED_TRANSITIONS.get(self._status, ())
-        if cleaned not in allowed:
-            if self._status == "closed" and cleaned != "closed":
-                raise ValueError("Kapatilmis olayin durumu degistirilemez.")
-            raise ValueError(
-                f"Durum gecisine izin verilmiyor: {self._status} -> {cleaned}"
-            )
-
-        self._status = cleaned
-        if self._status == "closed" and self._closed_at is None:
-            self._closed_at = datetime.now(timezone.utc)
-
+    # Olayın açılış zamanını döndürür.
     @property
     def opened_at(self) -> datetime:
         return self._opened_at
 
-    @opened_at.setter
-    def opened_at(self, value: datetime | str | None) -> None:
-        parsed = self.parse_timestamp(value)
-        if self._closed_at is not None and parsed > self._closed_at:
-            raise ValueError("opened_at zamani closed_at zamanindan sonra olamaz.")
-        self._opened_at = parsed
-
+    # Olayın kapanış zamanını döndürür.
     @property
     def closed_at(self) -> datetime | None:
         return self._closed_at
 
-    @closed_at.setter
-    def closed_at(self, value: datetime | str | None) -> None:
-        if value is None:
-            self._closed_at = None
-            return
-        parsed = self.parse_timestamp(value)
-        if parsed < self._opened_at:
-            raise ValueError("closed_at zamani opened_at zamanindan once olamaz.")
-        self._closed_at = parsed
-
+    # Olayın halen açık olup olmadığını kontrol eder.
     def is_open(self) -> bool:
         return self._status != "closed"
 
-    def elapsed_hours(self, end_time: datetime | str | None = None) -> float:
+    # Durum geçiş matrisini kontrol ederek olay durumunu ilerletir.
+    def change_status(self, new_status: str, closed_at: datetime | None = None) -> str:
+        if not isinstance(new_status, str):
+            raise InvalidIncidentDataError("Yeni durum metin (str) tipinde olmalidir.")
+        target = new_status.strip().lower()
+        if target not in self.VALID_STATUSES:
+            raise InvalidIncidentDataError(f"Tanimsiz olay durumu: {new_status}")
+        if self._status == "closed":
+            raise InvalidStateTransitionError("Kapatilmis (closed) bir olayin durumu degistirilemez.")
+        if target not in self.ALLOWED_TRANSITIONS[self._status]:
+            raise InvalidStateTransitionError(
+                f"Gecersiz durum gecisi: '{self._status}' -> '{target}'"
+            )
+
+        self._status = target
+        if target == "closed":
+            resolved_time = self._normalize_datetime(closed_at) if closed_at is not None else datetime.now(timezone.utc)
+            if resolved_time < self._opened_at:
+                raise InvalidIncidentDataError("Kapanis zamani acilis zamanindan once olamaz.")
+            self._closed_at = resolved_time
+        return self._status
+
+    # Olayın açılışından kapanışına kadar geçen süreyi saat cinsinden hesaplar.
+    def elapsed_hours(self, reference_time: datetime | None = None) -> float:
         if self._closed_at is not None:
-            finish = self._closed_at
-        elif end_time is not None:
-            finish = self.parse_timestamp(end_time)
+            end_dt = self._closed_at
+        elif reference_time is not None:
+            end_dt = self._normalize_datetime(reference_time)
         else:
-            finish = datetime.now(timezone.utc)
+            end_dt = datetime.now(timezone.utc)
 
-        if finish < self._opened_at:
-            raise ValueError("Bitis zamani acilis zamanindan once olamaz.")
-        diff = finish - self._opened_at
-        return round(diff.total_seconds() / 3600.0, 2)
+        diff = (end_dt - self._opened_at).total_seconds()
+        return round(max(diff, 0.0) / 3600.0, 2)
 
+    # Sayısal risk puanını standart öncelik etiketine dönüştürür.
+    @staticmethod
+    def _score_to_priority(score: int) -> str:
+        if score >= 12:
+            return "critical"
+        if score >= 7:
+            return "high"
+        if score >= 4:
+            return "medium"
+        return "low"
+
+    # Varlık kritikliğine göre olay önceliğini alt sınıfa özgü hesaplar.
     @abstractmethod
     def calculate_priority(self, asset_criticality: str = "medium") -> str:
-        """Olay turune ve varlik kritikligine gore oncelik hesaplar."""
+        pass
 
+    # Alt sınıfa özgü tehdit vektörü ve önerilen müdahale aksiyonunu döndürür.
     @abstractmethod
-    def classify_threat_vector(self) -> dict[str, Any]:
-        """Tehdit vektorunu siniflandirir ve onerilen aksiyonu dondurur."""
+    def classify_threat_vector(self) -> dict[str, object]:
+        pass
 
-    def to_dict(self) -> dict[str, Any]:
+    # Temel olay verilerini sözlük yapısına dönüştürür.
+    def to_dict(self) -> dict[str, object]:
         return {
             "type": self.__class__.__name__,
             "incident_id": self._incident_id,
@@ -189,7 +233,9 @@ class IncidentBase(ABC):
             "closed_at": self._closed_at.isoformat() if self._closed_at is not None else None,
         }
 
-    @classmethod
-    @abstractmethod
-    def from_dict(cls, data: dict[str, Any]) -> "IncidentBase":
-        """Sozluk verisinden olay nesnesi olusturur."""
+    # Okunabilir olay özeti döndürür.
+    def __repr__(self) -> str:
+        return (
+            f"{self.__class__.__name__}(id={self._incident_id!r}, "
+            f"asset={self._asset_id!r}, priority={self._priority!r}, status={self._status!r})"
+        )
