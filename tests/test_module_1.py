@@ -421,9 +421,6 @@ class TestAssetRepository(AssetFixture):
         result.clear()
         self.assertEqual(self.repository.count(), 1)
 
-<<<<<<< HEAD
-
-=======
 # Servisin iş kurallarını ve raporlama sonuçlarını test eder.
 class TestAssetService(AssetFixture):
     # Her servis testi öncesinde örnek varlıkları envantere ekler.
@@ -666,7 +663,6 @@ class TestPolymorphism(AssetFixture):
         self.assertIn('[İş İstasyonu]', str(self.workstation))
         self.assertIn('[Ağ Cihazı]', str(self.network))
         
->>>>>>> 7582befa9472c11ca5fc499c8491f8350d47056f
 if __name__ == '__main__':
     unittest.main()
 
