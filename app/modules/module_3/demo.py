@@ -16,7 +16,7 @@ from .implementations import (
 from .repository import IncidentRepository
 
 
-# Bölüm başlıklarını düzenli konsol çıktısı olarak yazdırır.
+# Demo çıktısındaki rapor bölümlerini ayırmak için başlık yazdırır
 def print_section(title: str) -> None:
     border = "=" * 72
     print(f"\n{border}")
@@ -24,7 +24,7 @@ def print_section(title: str) -> None:
     print(f"{border}")
 
 
-# Verilen varlık kritiklik haritasına göre örnek olay senaryolarını oluşturur.
+# Verilen farklı tehdit türleri ve varlık kritiklikleriyle örnek olay senaryoları oluşturur.
 def build_sample_incidents(base_time: datetime) -> list[tuple[IncidentBase, str]]:
     inc_301 = MalwareIncident(
         incident_id="INC-301",
@@ -108,7 +108,7 @@ def display_polymorphic_threat_report(incidents: list[IncidentBase]) -> None:
         )
 
 
-# Olay yaşam döngüsü durum geçişlerini ve kapatma sürelerini simüle eder.
+# Olayların inceleme, izolasyon ve kapatma durum geçişlerini zaman damgalarıyla simüle eder.
 def simulate_lifecycle_workflows(service: IncidentManagementService, base_time: datetime) -> None:
     print_section("2. OLAY YASAM DONGUSU VE MUDAHALE SURECI SIMULASYONU")
     service.update_status("INC-301", "investigating")
@@ -147,7 +147,7 @@ def demonstrate_repository_and_persistence(repo: IncidentRepository) -> None:
     print(f"ID ile Bulunan Kayit       : {found_item.incident_id} ({found_item.asset_id})")
 
 
-# Servis katmanı analitiğini ve son 7 günlük olay sorgusunu ekrana basar.
+# Açık olay listesini, tür bazlı dağılımı, ortalama çözüm süresini ve son yedi günlük kayıt özetini hesaplayıp yazdırır.
 def display_service_analytics(service: IncidentManagementService, base_time: datetime) -> None:
     print_section("4. SOC SERVIS ANALITIGI VE ZAMAN BAZLI ISTATISTIKLER")
     open_ids = [item.incident_id for item in service.list_open_incidents()]
@@ -199,7 +199,7 @@ def demonstrate_error_handling(service: IncidentManagementService) -> None:
         print(f"[YAKALANDI] Olmayan kayit sorgusu engellendi -> {exc}")
 
 
-# Olay Yönetim Modülü uçtan uca demo akışını çalıştırır.
+# Olay Yönetim Modülü uçtan uca demo akışını çalıştırır.(örnek veri yükleme, analiz, hata testi ve kayıt silme)
 def main() -> None:
     repo = IncidentRepository()
     service = IncidentManagementService(repo)
