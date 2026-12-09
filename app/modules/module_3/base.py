@@ -72,7 +72,7 @@ class IncidentBase(ABC):
             raise InvalidIncidentDataError(f"{field_name} bos veya yalnizca bosluk olamaz.")
         return cleaned
 
-    # Öncelik değerinin geçerli seviyelerden biri olduğunu doğrular.
+    # Öncelik değerinin geçerli seviyelerden ["low", "medium", "high", "critical"] biri olduğunu doğrular.
     @classmethod
     def _validate_priority(cls, priority: str) -> str:
         if not isinstance(priority, str):
@@ -82,7 +82,7 @@ class IncidentBase(ABC):
             raise InvalidIncidentDataError(f"Gecersiz oncelik seviyesi: {priority}")
         return cleaned
 
-    # Başlangıç durum değerinin izin verilen durumlardan biri olduğunu doğrular.
+    # Başlangıç durum değerinin izin verilen durumlardan biri ["new","investigating","contained","closed" ] olduğunu doğrular.
     @classmethod
     def _validate_initial_status(cls, status: str) -> str:
         if not isinstance(status, str):
@@ -106,17 +106,17 @@ class IncidentBase(ABC):
     def incident_id(self) -> str:
         return self._incident_id
 
-    # Olay kimliğini doğrulayarak atar.
+    # Dışarıdan gelen olay kimliği değerini boş olmama kuralına göre doğrulayarak atar.
     @incident_id.setter
     def incident_id(self, value: str) -> None:
         self._incident_id = self._validate_non_empty_str(value, "incident_id")
 
-    # Etkilenen varlık kimliğini döndürür.
+    # Güvenlik olayından etkilenen sistem veya varlığın kimlik bilgisini döndürür
     @property
     def asset_id(self) -> str:
         return self._asset_id
 
-    # Etkilenen varlık kimliğini doğrulayarak atar.
+    # Etkilenen varlık kimliğini metin ve boş olmama kurallarından geçirerek nesneye atar.
     @asset_id.setter
     def asset_id(self, value: str) -> None:
         self._asset_id = self._validate_non_empty_str(value, "asset_id")
