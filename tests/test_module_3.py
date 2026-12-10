@@ -51,7 +51,7 @@ class TestModul3IncidentManagement(unittest.TestCase):
             opened_at=self.base_time + timedelta(hours=2),
         )
 
-    # Olay oluşturma ve geçersiz tip/değer doğrulamalarını test eder.
+    # Olay oluşturma sırasında geçersiz tip/değer girişlerinde fırlatılan istisnaları test eder.
     def test_validation_type_and_value_errors(self) -> None:
         self.assertEqual(self.malware.incident_id, "INC-301")
         self.assertEqual(self.malware.asset_id, "AST-001")
