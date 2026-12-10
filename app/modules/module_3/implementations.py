@@ -7,7 +7,7 @@ from .base import (
 from .repository import IncidentRepository
 
 
-# Zararlı yazılım tespitine dayalı güvenlik olaylarını temsil eder.
+# Zararlı yazılım tespitine dayalı güvenlik olaylarını temsil eden alt sınıftır.
 class MalwareIncident(IncidentBase):
     ALLOWED_HASH_LENGTHS: tuple[int, ...] = (32, 40, 64)
     HEX_CHARS: str = "0123456789abcdefABCDEF"
@@ -40,13 +40,13 @@ class MalwareIncident(IncidentBase):
     def malware_family(self) -> str:
         return self._malware_family
 
-    # Zararlı yazılım ailesi adını doğrulayarak atar.
+    # Zararlı yazılım ailesi adını boş olmama kuralına göre doğrulayıp küçük harfle atar.
     @malware_family.setter
     def malware_family(self, value: str) -> None:
         cleaned = self._validate_non_empty_str(value, "malware_family")
         self._malware_family = cleaned.lower()
 
-    # Dosya hash özetini döndürür.
+    # Zararlı dosyaya ait doğrulanmış onaltılık hash özetini döndürür
     @property
     def file_hash(self) -> str:
         return self._file_hash
@@ -71,7 +71,7 @@ class MalwareIncident(IncidentBase):
             return False
         return all(ch in cls.HEX_CHARS for ch in stripped)
 
-    # Zararlı yazılım olayları için varlık kritikliğini ağırlaştırarak öncelik hesaplar.
+   # Varlık kritikliği ile fidye yazılımı ailesi risk puanını birleştirerek olay önceliğini hesaplar.
     def calculate_priority(self, asset_criticality: str = "medium") -> str:
         crit = self._validate_priority(asset_criticality)
         base_weight = self.PRIORITY_WEIGHTS[self._priority]
@@ -82,7 +82,7 @@ class MalwareIncident(IncidentBase):
         self._priority = self._score_to_priority(raw_score)
         return self._priority
 
-    # Zararlı yazılım tehdit vektörü ve karantina aksiyonunu döndürür.
+    # Zararlı yazılım tehdit vektörü ve karantina aksiyonunu sözlükolarak döndürür.
     def classify_threat_vector(self) -> dict[str, object]:
         return {
             "vector": "malware",
@@ -102,7 +102,7 @@ class MalwareIncident(IncidentBase):
         return data
 
 
-# Kimlik avı (phishing) saldırılarına dayalı güvenlik olaylarını temsil eder.
+# Oltalama (phishing) saldırılarına dayalı güvenlik olaylarını temsil eder.
 class PhishingIncident(IncidentBase):
     ALLOWED_CHANNELS: tuple[str, ...] = ("email", "sms", "messaging", "web")
 
@@ -131,12 +131,12 @@ class PhishingIncident(IncidentBase):
         self.target_url = target_url
         self.phishing_channel = phishing_channel
 
-    # Gönderici e-posta adresini döndürür.
+    # saldırıyı başlatan kişinin e-posta adresini döndürür.
     @property
     def sender_address(self) -> str:
         return self._sender_address
 
-    # Gönderici adresinin geçerli bir e-posta formatında olduğunu elle doğrular.
+    # Gönderici adresinin boş olmayan bir metin olduğunu doğrulayıp kaydeder.
     @sender_address.setter
     def sender_address(self, value: str) -> None:
         cleaned = self._validate_non_empty_str(value, "sender_address").lower()
@@ -144,7 +144,7 @@ class PhishingIncident(IncidentBase):
             raise InvalidIncidentDataError(f"Gecersiz gonderici e-posta adresi: {value}")
         self._sender_address = cleaned
 
-    # E-posta adresinin temel yapısını (kullanici@alan.uzanti) elle kontrol eder.
+    # E-posta adresinin biçimce doğru olduğunu kontrol eder. (kullanici@alan.uzanti)
     @staticmethod
     def is_valid_email(address: str) -> bool:
         if not isinstance(address, str) or " " in address or address.count("@") != 1:
@@ -157,7 +157,7 @@ class PhishingIncident(IncidentBase):
         labels = domain_part.split(".")
         return all(bool(label) for label in labels) and len(labels[-1]) >= 2
 
-    # Hedef oltalama bağlantısını döndürür.
+    # Oltalama içeriğinde yer alan zararlı hedef bağlantıyı döndürür.
     @property
     def target_url(self) -> str | None:
         return self._target_url
@@ -173,7 +173,7 @@ class PhishingIncident(IncidentBase):
             raise InvalidIncidentDataError("target_url 'http://' veya 'https://' ile baslamalidir.")
         self._target_url = cleaned
 
-    # Oltalama kanalını döndürür.
+    # Oltalama saldırısının gerçekleştiği iletişim kanalını döndürür.
     @property
     def phishing_channel(self) -> str:
         return self._phishing_channel
@@ -194,7 +194,7 @@ class PhishingIncident(IncidentBase):
             raise InvalidIncidentDataError("Alan adi ayiklamak icin '@' karakteri gereklidir.")
         return cleaned.split("@", 1)[1]
 
-    # Oltalama olayları için bağlantı varlığı ve varlık kritikliğine göre öncelik hesaplar.
+    # Oltalama olayları için bağlantı varlığı ve varlık kritikliğine göre oltalama önceliğini hesaplar.
     def calculate_priority(self, asset_criticality: str = "medium") -> str:
         crit = self._validate_priority(asset_criticality)
         base_weight = self.PRIORITY_WEIGHTS[self._priority]
@@ -258,7 +258,7 @@ class UnauthorizedAccessIncident(IncidentBase):
     def source_ip(self) -> str:
         return self._source_ip
 
-    # Kaynak IP adresinin geçerli bir IPv4 adresi olduğunu elle doğrular.
+    # Kaynak IP adresinin geçerli dört oktetli IPv4 adresi olduğunu doğrulayarak atar.
     @source_ip.setter
     def source_ip(self, value: str) -> None:
         cleaned = self._validate_non_empty_str(value, "source_ip")
@@ -266,7 +266,7 @@ class UnauthorizedAccessIncident(IncidentBase):
             raise InvalidIncidentDataError(f"Gecersiz kaynak IP adresi: {value}")
         self._source_ip = cleaned
 
-    # IPv4 adresini 4 oktet (0-255) ve rakam kontrolüyle elle doğrular.
+    # Verilen dizenin baştaki sıfırlar olmadan 0-255 aralığında olduğunu doğrular.
     @staticmethod
     def is_valid_ipv4(ip_str: str) -> bool:
         if not isinstance(ip_str, str):
@@ -296,7 +296,7 @@ class UnauthorizedAccessIncident(IncidentBase):
             raise InvalidIncidentDataError("failed_attempts en az 1 olan bir tamsayi olmalidir.")
         self._failed_attempts = value
 
-    # Hedeflenen kullanıcı hesabını döndürür.
+    # Yetkisiz erişim girişiminde hedeflenen kullanıcı hesabını döndürür.
     @property
     def target_account(self) -> str:
         return self._target_account
@@ -319,7 +319,7 @@ class UnauthorizedAccessIncident(IncidentBase):
         self._priority = self._score_to_priority(raw_score)
         return self._priority
 
-    # Yetkisiz erişim tehdit vektörü ve engelleme aksiyonunu döndürür.
+    # Yetkisiz erişim tehdit vektörü ve önerilen engelleme aksiyonunu döndürür.
     def classify_threat_vector(self) -> dict[str, object]:
         return {
             "vector": "unauthorized_access",
@@ -365,7 +365,7 @@ class IncidentManagementService:
             incident.calculate_priority(asset_criticality)
         return self._repository.add(incident)
 
-    # Mevcut bir olayın yaşam döngüsü durumunu günceller.
+    # Mevcut bir olayın yaşam döngüsü ve varsa kapanış zamanını günceller.
     def update_status(
         self,
         incident_id: str,
