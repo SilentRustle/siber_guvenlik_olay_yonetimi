@@ -5,13 +5,13 @@ from .base import (
 )
 
 
-# Güvenlik olaylarını yalnızca önbellekteki bir liste (in-memory) üzerinden yönetir.
+# Güvenlik olaylarını yalnızca önbellekteki bir liste üzerinden yöneten depo sınıfıdır.
 class IncidentRepository:
     # Önbellek listesini başlatır.
     def __init__(self) -> None:
         self._incidents: list[IncidentBase] = []
 
-    # Yeni bir olay nesnesini benzersiz kimlik kontrolüyle önbellek listesine ekler.
+    # Yeni bir olay nesnesini olay kimliğinin benzersizliğini doğrulayarak önbellek listesine ekler.
     def add(self, incident: IncidentBase) -> IncidentBase:
         if not isinstance(incident, IncidentBase):
             raise InvalidIncidentDataError("incident bir IncidentBase nesnesi olmalidir.")
